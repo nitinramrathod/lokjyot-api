@@ -61,8 +61,13 @@ const addBookmark = async (request, reply) => {
       { upsert: true, new: true }
     );
 
+    const count = await Bookmark.countDocuments({ news: newsId });
+    await News.findByIdAndUpdate(newsId, { $set: { bookmarksCount: count } });
+
     return reply.status(201).send({
       message: 'Article saved to bookmarks.',
+      saved: true,
+      count,
       data: bookmark,
     });
   } catch (error) {
@@ -79,7 +84,14 @@ const removeBookmark = async (request, reply) => {
     }
 
     await Bookmark.findOneAndDelete({ user: request.user.userId, news: newsId });
-    return reply.status(200).send({ message: 'Article removed from bookmarks.' });
+    const count = await Bookmark.countDocuments({ news: newsId });
+    await News.findByIdAndUpdate(newsId, { $set: { bookmarksCount: count } });
+
+    return reply.status(200).send({
+      message: 'Article removed from bookmarks.',
+      saved: false,
+      count,
+    });
   } catch (error) {
     request.log.error(error);
     return reply.status(500).send({ message: 'Failed to remove bookmark.' });
@@ -90,13 +102,18 @@ const checkBookmark = async (request, reply) => {
   try {
     const { newsId } = request.params;
     if (!mongoose.Types.ObjectId.isValid(newsId)) {
-      return reply.status(400).send({ saved: false });
+      return reply.status(400).send({ saved: false, count: 0 });
     }
-    const exists = await Bookmark.exists({ user: request.user.userId, news: newsId });
-    return reply.status(200).send({ saved: Boolean(exists) });
+    const [count, exists] = await Promise.all([
+      Bookmark.countDocuments({ news: newsId }),
+      request.user?.userId
+        ? Bookmark.exists({ user: request.user.userId, news: newsId })
+        : Promise.resolve(false),
+    ]);
+    return reply.status(200).send({ saved: Boolean(exists), count });
   } catch (error) {
     request.log.error(error);
-    return reply.status(500).send({ saved: false });
+    return reply.status(500).send({ saved: false, count: 0 });
   }
 };
 

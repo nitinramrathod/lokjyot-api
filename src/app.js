@@ -20,6 +20,7 @@ const loginRoute = require('./routes/login.route');
 const authRoute = require('./routes/auth.route');
 const readerRoute = require('./routes/reader.route');
 const bookmarkRoute = require('./routes/bookmark.route');
+const likeRoute = require('./routes/like.route');
 const faqRoute = require('./routes/faq.route');
 const locationRoute = require('./routes/location.route');
 const pushRoute = require('./routes/push.route');
@@ -124,6 +125,7 @@ function buildApp(opts = {}) {
   fastify.register(authRoute, { prefix: '/api/v1/auth' });
   fastify.register(readerRoute, { prefix: '/api/v1/reader' });
   fastify.register(bookmarkRoute, { prefix: '/api/v1/bookmarks' });
+  fastify.register(likeRoute, { prefix: '/api/v1/likes' });
 
   // Staff / Admin Routes
   fastify.register(userRoute, { prefix: '/api/v1/user' });

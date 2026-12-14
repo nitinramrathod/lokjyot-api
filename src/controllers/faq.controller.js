@@ -37,7 +37,7 @@ const getPublished = async (request, reply) => {
 
 const getAllAdmin = async (request, reply) => {
   try {
-    const { category, status, search } = request.query;
+    const { category, status, search, page = 1, limit = 20 } = request.query;
     const query = {};
     if (category) query.category = category;
     if (status) query.status = status;
@@ -48,11 +48,20 @@ const getAllAdmin = async (request, reply) => {
       ];
     }
 
-    const faqs = await Faq.find(query)
-      .sort({ displayOrder: 1, createdAt: -1 })
-      .lean();
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+    const skip = (pageNum - 1) * limitNum;
 
-    return reply.status(200).send({ message: 'All FAQs fetched successfully', data: faqs });
+    const [faqs, total] = await Promise.all([
+      Faq.find(query).sort({ displayOrder: 1, createdAt: -1 }).skip(skip).limit(limitNum).lean(),
+      Faq.countDocuments(query),
+    ]);
+
+    return reply.status(200).send({
+      message: 'All FAQs fetched successfully',
+      data: faqs,
+      pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
+    });
   } catch (error) {
     request.log.error(error);
     return reply.status(500).send({ message: 'Failed to fetch FAQs.' });

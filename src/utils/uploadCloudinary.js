@@ -12,7 +12,8 @@ const uploadCoudinary = async(part)=>{
         fs.mkdirSync(tempDir);
     }
 
-    const filePath = path.join(tempDir, part.filename);
+    const safeName = `${Date.now()}-${(part.filename || 'upload.jpg').replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const filePath = path.join(tempDir, safeName);
 
     // Write the file stream to the tmp directory
     await new Promise((resolve, reject) => {

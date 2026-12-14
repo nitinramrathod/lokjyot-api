@@ -21,6 +21,22 @@ async function locationRoutes(fastify) {
     { preHandler: [fastify.authenticate, requireRoles('admin')] },
     locationController.createSubDistrict
   );
+
+  fastify.delete(
+    '/states/:id',
+    { preHandler: [fastify.authenticate, requireRoles('admin')] },
+    locationController.deleteState
+  );
+  fastify.delete(
+    '/districts/:id',
+    { preHandler: [fastify.authenticate, requireRoles('admin')] },
+    locationController.deleteDistrict
+  );
+  fastify.delete(
+    '/sub-districts/:id',
+    { preHandler: [fastify.authenticate, requireRoles('admin')] },
+    locationController.deleteSubDistrict
+  );
 }
 
 module.exports = locationRoutes;

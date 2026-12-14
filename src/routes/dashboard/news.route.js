@@ -35,6 +35,11 @@ async function adminNewsRoutes(fastify) {
     { preHandler: [fastify.authenticate, editorialRoles] },
     newsController.changeStatus
   );
+  fastify.patch(
+    '/:id/flags',
+    { preHandler: [fastify.authenticate, editorialRoles] },
+    newsController.toggleFlags
+  );
 }
 
 module.exports = adminNewsRoutes;

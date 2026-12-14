@@ -4,7 +4,7 @@ const User = require('../models/user.model');
 const parseRequestBody = require('../utils/helper/parseRequestBody');
 const { handleValidationError } = require('../utils/helper/validationErrorMessage');
 const { createOtpForEmail, verifyOtpForEmail } = require('../services/otp.service');
-const { sendOtpEmail } = require('../services/email.service');
+const { isSmtpConfigured, sendOtpEmail } = require('../services/email.service');
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID || undefined);
 
@@ -48,19 +48,24 @@ const issueSession = async (reply, user) => {
   return token;
 };
 
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const login = async (request, reply) => {
   try {
     const fields = await parseRequestBody(request);
     const schema = Joi.object({
       email: Joi.string().email({ tlds: { allow: false } }).required(),
-      password: Joi.string().min(6).required(),
+      password: Joi.string().required(),
     }).unknown(true);
 
     const invalid = await handleValidationError(fields, reply, schema);
     if (invalid) return;
 
-    const email = String(fields.email).toLowerCase().trim();
-    const user = await User.findOne({ email });
+    const rawEmail = String(fields.email).trim();
+    const email = rawEmail.toLowerCase();
+    const user =
+      (await User.findOne({ email })) ||
+      (await User.findOne({ email: { $regex: new RegExp(`^${escapeRegex(rawEmail)}$`, 'i') } }));
 
     if (!user || !user.password || !(await user.comparePassword(fields.password))) {
       return reply.status(401).send({ message: 'Invalid email or password.' });
@@ -70,19 +75,13 @@ const login = async (request, reply) => {
       return reply.status(403).send({ message: 'Your account has been deactivated.' });
     }
 
-    const { otp } = await createOtpForEmail(email, 'login');
-    await sendOtpEmail({ to: email, otp, purpose: 'login' });
-
+    const token = await issueSession(reply, user);
     return reply.status(200).send({
-      requiresOtp: true,
-      email,
-      message: 'Verification code sent to your email to complete sign-in.',
-      ...(process.env.NODE_ENV !== 'production' && !process.env.SMTP_HOST ? { devOtp: otp } : {}),
+      message: 'Login successful.',
+      user: serializeUser(user),
+      token,
     });
   } catch (error) {
-    if (error.statusCode === 429) {
-      return reply.status(429).send({ message: error.message });
-    }
     request.log.error(error);
     return reply.status(500).send({ message: 'An error occurred while logging in.' });
   }
@@ -129,13 +128,15 @@ const signup = async (request, reply) => {
     }
 
     const { otp } = await createOtpForEmail(email, 'signup');
-    await sendOtpEmail({ to: email, otp, purpose: 'signup' });
+    const mailResult = await sendOtpEmail({ to: email, otp, purpose: 'signup' });
 
     return reply.status(201).send({
       requiresOtp: true,
       email,
       message: 'Verification code sent to your email to complete registration.',
-      ...(process.env.NODE_ENV !== 'production' && !process.env.SMTP_HOST ? { devOtp: otp } : {}),
+      ...(process.env.NODE_ENV !== 'production' && (!isSmtpConfigured() || mailResult?.mocked)
+        ? { devOtp: otp }
+        : {}),
     });
   } catch (error) {
     if (error.statusCode === 429) {
@@ -188,12 +189,20 @@ const googleAuth = async (request, reply) => {
       if (user.isActive === false) {
         return reply.status(403).send({ message: 'Your account has been deactivated.' });
       }
+      let dirty = false;
       if (!user.googleId) {
         user.googleId = payload.sub;
-        if (!user.image && payload.picture) user.image = payload.picture;
-        user.emailVerified = true;
-        await user.save();
+        dirty = true;
       }
+      if (!user.image && payload.picture) {
+        user.image = payload.picture;
+        dirty = true;
+      }
+      if (!user.emailVerified && payload.email_verified) {
+        user.emailVerified = true;
+        dirty = true;
+      }
+      if (dirty) await user.save();
     }
 
     const token = await issueSession(reply, user);
@@ -233,11 +242,13 @@ const sendOtp = async (request, reply) => {
     }
 
     const { otp } = await createOtpForEmail(email, purpose);
-    await sendOtpEmail({ to: email, otp, purpose });
+    const mailResult = await sendOtpEmail({ to: email, otp, purpose });
 
     return reply.status(200).send({
       message: 'Verification code sent to your email.',
-      ...(process.env.NODE_ENV !== 'production' && !process.env.SMTP_HOST ? { devOtp: otp } : {}),
+      ...(process.env.NODE_ENV !== 'production' && (!isSmtpConfigured() || mailResult?.mocked)
+        ? { devOtp: otp }
+        : {}),
     });
   } catch (error) {
     if (error.statusCode === 429) {

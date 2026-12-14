@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const News = require('../models/news.model');
 
 const WEIGHTS = {
@@ -106,8 +107,11 @@ const scoreCandidateArticle = (source, candidate, nowMs = Date.now()) => {
 /**
  * Fetches and ranks related articles for a given article ID.
  */
-const getRelatedArticles = async (newsId, limit = 6) => {
-  const source = await News.findById(newsId).lean();
+const getRelatedArticles = async (newsIdOrSlug, limit = 6) => {
+  const query = mongoose.Types.ObjectId.isValid(newsIdOrSlug)
+    ? { _id: newsIdOrSlug }
+    : { slug: String(newsIdOrSlug).toLowerCase().trim() };
+  const source = await News.findOne(query).lean();
   if (!source) return [];
 
   const orFilter = [];

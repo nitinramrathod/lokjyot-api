@@ -6,29 +6,42 @@ const { validateSubmission } = require('../schema-validation/submission.validati
 
 const getAll = async (request, reply) => {
     try {
-        const { message, mobile, name, email, title } = request.query;
+        const { message, mobile, name, email, title, search, start_date, end_date, page = 1, limit = 20 } = request.query;
 
         const query = {};
 
+        if (search) {
+            query.$or = [
+                { name: { $regex: search, $options: 'i' } },
+                { email: { $regex: search, $options: 'i' } },
+                { title: { $regex: search, $options: 'i' } },
+                { message: { $regex: search, $options: 'i' } },
+            ];
+        }
         if (name) query.name = { $regex: name, $options: 'i' };
         if (message) query.message = { $regex: message, $options: 'i' };
         if (mobile) query.mobile = { $regex: mobile, $options: 'i' };
         if (email) query.email = { $regex: email, $options: 'i' };
         if (title) query.title = { $regex: title, $options: 'i' };
-
-        // Fetch news with filters and populate related fields
-        const submissions = await Submission.find(query).sort({ createdAt: -1 });
-
-        if (!submissions || submissions.length === 0) {
-            return reply.status(404).send({
-                message: 'No Submissions found',
-                data: []
-            });
+        if (start_date || end_date) {
+            query.createdAt = {};
+            if (start_date) query.createdAt.$gte = new Date(start_date);
+            if (end_date) query.createdAt.$lte = new Date(end_date);
         }
 
+        const pageNum = Math.max(1, Number(page) || 1);
+        const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+        const skip = (pageNum - 1) * limitNum;
+
+        const [submissions, total] = await Promise.all([
+            Submission.find(query).sort({ createdAt: -1 }).skip(skip).limit(limitNum),
+            Submission.countDocuments(query),
+        ]);
+
         reply.status(200).send({
-            message: 'Submissions fetched successfully',
-            data: submissions
+            message: submissions.length ? 'Submissions fetched successfully' : 'No Submissions found',
+            data: submissions,
+            pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
         });
 
     } catch (error) {

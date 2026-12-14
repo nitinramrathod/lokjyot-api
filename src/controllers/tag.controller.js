@@ -8,17 +8,28 @@ const bodyParser = require('../utils/helper/bodyParser');
 // Get all tags
 const getAll = async (req, res) => {
     try {
-        const tags = await Tag.find().sort({ createdAt: -1 });
+        const { search, page, limit } = req.query;
+        const query = {};
+        if (search) query.name = { $regex: search, $options: 'i' };
 
-        if (!tags.length) {
-            return res.status(404).send({
-                message: 'No tags found',
-                data: [],
+        if (page || limit) {
+            const pageNum = Math.max(1, Number(page) || 1);
+            const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+            const skip = (pageNum - 1) * limitNum;
+            const [tags, total] = await Promise.all([
+                Tag.find(query).sort({ createdAt: -1 }).skip(skip).limit(limitNum),
+                Tag.countDocuments(query),
+            ]);
+            return res.status(200).send({
+                message: tags.length ? 'Tags fetched successfully' : 'No tags found',
+                data: tags,
+                pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
             });
         }
 
+        const tags = await Tag.find(query).sort({ createdAt: -1 });
         res.status(200).send({
-            message: 'Tags fetched successfully',
+            message: tags.length ? 'Tags fetched successfully' : 'No tags found',
             data: tags,
         });
     } catch (error) {

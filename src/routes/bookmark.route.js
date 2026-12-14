@@ -1,12 +1,15 @@
 const bookmarkController = require('../controllers/bookmark.controller');
 
 async function bookmarkRoutes(fastify) {
-  fastify.addHook('preHandler', fastify.authenticate);
+  fastify.get(
+    '/check/:newsId',
+    { preHandler: [fastify.optionalAuthenticate] },
+    bookmarkController.checkBookmark
+  );
 
-  fastify.get('/', bookmarkController.getBookmarks);
-  fastify.get('/check/:newsId', bookmarkController.checkBookmark);
-  fastify.post('/:newsId', bookmarkController.addBookmark);
-  fastify.delete('/:newsId', bookmarkController.removeBookmark);
+  fastify.get('/', { preHandler: [fastify.authenticate] }, bookmarkController.getBookmarks);
+  fastify.post('/:newsId', { preHandler: [fastify.authenticate] }, bookmarkController.addBookmark);
+  fastify.delete('/:newsId', { preHandler: [fastify.authenticate] }, bookmarkController.removeBookmark);
 }
 
 module.exports = bookmarkRoutes;

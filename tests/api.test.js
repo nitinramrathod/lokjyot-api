@@ -5,6 +5,8 @@ process.env.NODE_ENV = 'test';
 const { buildApp } = require('../src/app');
 const { hashOtp, generateNumericOtp } = require('../src/services/otp.service');
 const { scoreCandidateArticle } = require('../src/services/recommendation.service');
+const { transliterateSlug } = require('../src/utils/helper/slugify');
+const { buildOtpEmailHtml } = require('../src/services/email.service');
 
 describe('Lokjyot API - Security, RBAC & Core Services', () => {
   let app;
@@ -159,5 +161,22 @@ describe('Lokjyot API - Security, RBAC & Core Services', () => {
       payload: { question: 'ab' }, // Invalid short question -> should hit 422 validation
     });
     assert.equal(res.statusCode, 422);
+  });
+
+  it('Transliterates Marathi titles into clean phonetic Roman URL slugs', () => {
+    const marathi = transliterateSlug('एक नवीन बातमी आली आहे जालन्यातून');
+    assert.equal(marathi, 'ek-navin-batami-aali-aahe-jalanyatun');
+
+    const mixed = transliterateSlug('जालना जिल्ह्यात पाणीपुरवठा योजना मंजूर 2026');
+    assert.equal(mixed, 'jalana-jilhyat-panipuravatha-yojana-manjur-2026');
+  });
+
+  it('Builds branded OTP email HTML template with logo, code, website & social links', () => {
+    const html = buildOtpEmailHtml({ otp: '654321', purpose: 'signup' });
+    assert.match(html, /654321/);
+    assert.match(html, /jalna-lokjyot\.png/);
+    assert.match(html, /Account Verification/);
+    assert.match(html, /Facebook/);
+    assert.match(html, /privacy-policy/);
   });
 });

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { transliterateSlug } = require('../utils/helper/slugify');
 
 const NewsSchema = new mongoose.Schema(
   {
@@ -7,12 +8,25 @@ const NewsSchema = new mongoose.Schema(
       required: [true, 'Name is required'],
       trim: true,
     },
+    slug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      unique: true,
+      sparse: true,
+      index: true,
+    },
     short_description: {
       type: String,
       trim: true,
     },
     location: {
       type: String,
+      trim: true,
+    },
+    country: {
+      type: String,
+      default: 'India',
       trim: true,
     },
     state: {
@@ -64,10 +78,32 @@ const NewsSchema = new mongoose.Schema(
       default: false,
       index: true,
     },
+    placements: [
+      {
+        type: String,
+        enum: [
+          'hero',
+          'trending',
+          'latest',
+          'regional',
+          'category_showcase',
+          'local_news',
+          'world_news',
+        ],
+      },
+    ],
     views: {
       type: Number,
       default: 0,
       index: true,
+    },
+    likesCount: {
+      type: Number,
+      default: 0,
+    },
+    bookmarksCount: {
+      type: Number,
+      default: 0,
     },
     category: {
       type: mongoose.Schema.Types.ObjectId,
@@ -131,6 +167,26 @@ NewsSchema.index({ status: 1, category: 1, publish_date: -1 });
 NewsSchema.index({ status: 1, state: 1, district: 1, subDistrict: 1 });
 NewsSchema.index({ status: 1, views: -1 });
 NewsSchema.index({ status: 1, isBreaking: 1, createdAt: -1 });
+NewsSchema.index({ status: 1, placements: 1, publish_date: -1 });
+
+NewsSchema.pre('save', async function (next) {
+  if (!this.slug || this.isModified('name')) {
+    const base = transliterateSlug(this.name) || String(this._id);
+    let candidate = base;
+    let counter = 2;
+    while (
+      await mongoose.models.News.exists({
+        slug: candidate,
+        _id: { $ne: this._id },
+      })
+    ) {
+      candidate = `${base}-${counter}`;
+      counter += 1;
+    }
+    this.slug = candidate;
+  }
+  next();
+});
 
 const News = mongoose.model('News', NewsSchema);
 

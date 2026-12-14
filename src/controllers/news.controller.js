@@ -9,6 +9,42 @@ const {
   dispatchPushNotifications,
 } = require('../services/push.service');
 const { normalizeRole } = require('../middleware/rbac.middleware');
+const { transliterateSlug } = require('../utils/helper/slugify');
+
+const buildIdOrSlugQuery = (idOrSlug) => {
+  if (mongoose.Types.ObjectId.isValid(idOrSlug)) {
+    return { _id: idOrSlug };
+  }
+  return { slug: String(idOrSlug).toLowerCase().trim() };
+};
+
+const resolveNewsByIdOrSlug = async (idOrSlug, populate = []) => {
+  if (mongoose.Types.ObjectId.isValid(idOrSlug)) {
+    let q = News.findById(idOrSlug);
+    if (populate.length) q = q.populate(populate);
+    return q;
+  }
+
+  const normalizedSlug = String(idOrSlug).toLowerCase().trim();
+  let q = News.findOne({ slug: normalizedSlug });
+  if (populate.length) q = q.populate(populate);
+  let doc = await q;
+
+  if (!doc) {
+    // Fallback for legacy records without persisted slug
+    const legacy = await News.find({
+      $or: [{ slug: { $exists: false } }, { slug: '' }, { slug: null }],
+    }).select('_id name');
+    const matched = legacy.find((item) => transliterateSlug(item.name) === normalizedSlug);
+    if (matched) {
+      await matched.save().catch(() => {});
+      let q2 = News.findById(matched._id);
+      if (populate.length) q2 = q2.populate(populate);
+      doc = await q2;
+    }
+  }
+  return doc;
+};
 
 const POPULATE_FIELDS = [
   { path: 'category', select: 'name' },
@@ -57,6 +93,7 @@ const getAll = async (request, reply) => {
       end_date,
       isBreaking,
       isFeatured,
+      placement,
       sort,
       page = 1,
       limit = 50,
@@ -65,6 +102,7 @@ const getAll = async (request, reply) => {
     const query = { status: 'active' };
 
     if (type) query.type = type;
+    if (placement) query.placements = placement;
     if (category && mongoose.Types.ObjectId.isValid(category)) {
       query.category = category;
     }
@@ -253,13 +291,10 @@ const adminGetAll = async (request, reply) => {
 const getSingle = async (request, reply) => {
   try {
     const { id } = request.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return reply.status(400).send({ message: 'Invalid news ID format' });
-    }
-
-    const news = await News.findById(id)
-      .populate(POPULATE_FIELDS)
-      .populate('relatedArticles', 'name image publish_date short_description category');
+    const news = await resolveNewsByIdOrSlug(id, [
+      ...POPULATE_FIELDS,
+      { path: 'relatedArticles', select: 'name slug image publish_date short_description category' },
+    ]);
 
     if (!news) {
       return reply.status(404).send({ message: 'News not found' });
@@ -281,9 +316,6 @@ const getSingle = async (request, reply) => {
 const getRelated = async (request, reply) => {
   try {
     const { id } = request.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return reply.status(400).send({ message: 'Invalid news ID format' });
-    }
     const limit = Math.min(12, Math.max(1, Number(request.query.limit) || 6));
     const related = await getRelatedArticles(id, limit);
 
@@ -300,11 +332,8 @@ const getRelated = async (request, reply) => {
 const incrementView = async (request, reply) => {
   try {
     const { id } = request.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return reply.status(400).send({ message: 'Invalid news ID format' });
-    }
-    const updated = await News.findByIdAndUpdate(
-      id,
+    const updated = await News.findOneAndUpdate(
+      buildIdOrSlugQuery(id),
       { $inc: { views: 1 } },
       { new: true, select: 'views' }
     );
@@ -322,6 +351,7 @@ const create = async (request, reply) => {
     fields.tags = parseArrayField(fields.tags);
     fields.entities = parseArrayField(fields.entities);
     fields.relatedArticles = parseArrayField(fields.relatedArticles);
+    fields.placements = parseArrayField(fields.placements);
 
     const validationResponse = await validateNews(fields, reply);
     if (validationResponse) return;
@@ -356,6 +386,7 @@ const create = async (request, reply) => {
       name: fields.name,
       short_description: fields.short_description,
       location: locationText,
+      country: fields.country || 'India',
       state: fields.state || undefined,
       district: fields.district || undefined,
       subDistrict: fields.subDistrict || undefined,
@@ -365,6 +396,7 @@ const create = async (request, reply) => {
       status: finalStatus,
       isBreaking: fields.isBreaking === true || fields.isBreaking === 'true',
       isFeatured: fields.isFeatured === true || fields.isFeatured === 'true',
+      placements: fields.placements,
       category: fields.category,
       publisher: request.user.userId,
       tags: fields.tags,
@@ -411,6 +443,9 @@ const update = async (request, reply) => {
     if (fields.relatedArticles !== undefined) {
       fields.relatedArticles = parseArrayField(fields.relatedArticles);
     }
+    if (fields.placements !== undefined) {
+      fields.placements = parseArrayField(fields.placements);
+    }
 
     const validationResponse = await validateNews(fields, reply);
     if (validationResponse) return;
@@ -437,6 +472,17 @@ const update = async (request, reply) => {
     if (!fields.state) fields.state = undefined;
     if (!fields.district) fields.district = undefined;
     if (!fields.subDistrict) fields.subDistrict = undefined;
+
+    if (fields.name && fields.name !== existing.name && !fields.slug) {
+      const base = transliterateSlug(fields.name) || String(existing._id);
+      let candidate = base;
+      let counter = 2;
+      while (await News.exists({ slug: candidate, _id: { $ne: existing._id } })) {
+        candidate = `${base}-${counter}`;
+        counter += 1;
+      }
+      fields.slug = candidate;
+    }
 
     const updatedNews = await News.findByIdAndUpdate(id, fields, {
       new: true,
@@ -528,7 +574,7 @@ const changeStatus = async (request, reply) => {
               body:
                 updatedNews.short_description?.slice(0, 140) ||
                 'Tap to read the full story on Lokjyot News.',
-              url: `/news/latest/${updatedNews._id}`,
+              url: `/news/latest/${updatedNews.slug || updatedNews._id}`,
               type: updatedNews.isBreaking ? 'breaking' : 'personalized',
               newsId: updatedNews._id,
               sentBy: request.user?.userId,
@@ -553,6 +599,41 @@ const changeStatus = async (request, reply) => {
   }
 };
 
+const toggleFlags = async (request, reply) => {
+  try {
+    const { id } = request.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return reply.status(400).send({ message: 'Invalid news ID format' });
+    }
+
+    const fields = await parseRequestBody(request);
+    const updateData = {};
+
+    if (fields.isBreaking !== undefined) {
+      updateData.isBreaking = fields.isBreaking === true || fields.isBreaking === 'true';
+    }
+    if (fields.isFeatured !== undefined) {
+      updateData.isFeatured = fields.isFeatured === true || fields.isFeatured === 'true';
+    }
+    if (fields.placements !== undefined) {
+      updateData.placements = parseArrayField(fields.placements);
+    }
+
+    const updated = await News.findByIdAndUpdate(id, { $set: updateData }, { new: true });
+    if (!updated) {
+      return reply.status(404).send({ message: 'News not found' });
+    }
+
+    return reply.status(200).send({
+      message: 'Visibility flags updated successfully.',
+      data: updated,
+    });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({ message: 'Failed to update visibility flags.' });
+  }
+};
+
 module.exports = {
   getAll,
   getSingle,
@@ -562,5 +643,6 @@ module.exports = {
   update,
   destroy,
   changeStatus,
+  toggleFlags,
   adminGetAll,
 };

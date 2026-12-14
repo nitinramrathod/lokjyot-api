@@ -1,6 +1,7 @@
 const Joi = require('joi');
 const mongoose = require('mongoose');
 const { State, District, SubDistrict } = require('../models/location.model');
+const News = require('../models/news.model');
 const { handleValidationError } = require('../utils/helper/validationErrorMessage');
 const parseRequestBody = require('../utils/helper/parseRequestBody');
 
@@ -61,9 +62,61 @@ const validateGeographicHierarchy = async ({ stateId, districtId, subDistrictId 
 
 const getStates = async (request, reply) => {
   try {
-    const { search } = request.query;
+    const count = await State.countDocuments();
+    if (count === 0) {
+      const { LOCATION_SEED } = require('../scripts/seedMasterData');
+      for (const stateData of LOCATION_SEED) {
+        const state = await State.findOneAndUpdate(
+          { slug: slugify(stateData.name) },
+          { name: stateData.name, code: stateData.code, slug: slugify(stateData.name), isActive: true },
+          { upsert: true, new: true }
+        );
+        for (const distData of stateData.districts) {
+          const district = await District.findOneAndUpdate(
+            { state: state._id, name: distData.name },
+            {
+              name: distData.name,
+              state: state._id,
+              slug: slugify(`${stateData.code}-${distData.name}`),
+              isActive: true,
+            },
+            { upsert: true, new: true }
+          );
+          for (const subName of distData.subDistricts) {
+            await SubDistrict.findOneAndUpdate(
+              { district: district._id, name: subName },
+              {
+                name: subName,
+                district: district._id,
+                state: state._id,
+                slug: slugify(`${distData.name}-${subName}`),
+                isActive: true,
+              },
+              { upsert: true, new: true }
+            );
+          }
+        }
+      }
+    }
+
+    const { search, page, limit } = request.query;
     const query = { isActive: true };
     if (search) query.name = { $regex: search, $options: 'i' };
+
+    if (page || limit) {
+      const pageNum = Math.max(1, Number(page) || 1);
+      const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+      const skip = (pageNum - 1) * limitNum;
+      const [states, total] = await Promise.all([
+        State.find(query).sort({ name: 1 }).skip(skip).limit(limitNum).lean(),
+        State.countDocuments(query),
+      ]);
+      return reply.status(200).send({
+        message: 'States fetched successfully',
+        data: states,
+        pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
+      });
+    }
 
     const states = await State.find(query).sort({ name: 1 }).lean();
     return reply.status(200).send({ message: 'States fetched successfully', data: states });
@@ -75,7 +128,7 @@ const getStates = async (request, reply) => {
 
 const getDistricts = async (request, reply) => {
   try {
-    const { stateId, search } = request.query;
+    const { stateId, search, page, limit } = request.query;
     const query = { isActive: true };
     if (stateId) {
       if (!mongoose.Types.ObjectId.isValid(stateId)) {
@@ -84,6 +137,21 @@ const getDistricts = async (request, reply) => {
       query.state = stateId;
     }
     if (search) query.name = { $regex: search, $options: 'i' };
+
+    if (page || limit) {
+      const pageNum = Math.max(1, Number(page) || 1);
+      const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+      const skip = (pageNum - 1) * limitNum;
+      const [districts, total] = await Promise.all([
+        District.find(query).populate('state', 'name code').sort({ name: 1 }).skip(skip).limit(limitNum).lean(),
+        District.countDocuments(query),
+      ]);
+      return reply.status(200).send({
+        message: 'Districts fetched successfully',
+        data: districts,
+        pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
+      });
+    }
 
     const districts = await District.find(query)
       .populate('state', 'name code')
@@ -98,7 +166,7 @@ const getDistricts = async (request, reply) => {
 
 const getSubDistricts = async (request, reply) => {
   try {
-    const { districtId, stateId, search } = request.query;
+    const { districtId, stateId, search, page, limit } = request.query;
     const query = { isActive: true };
     if (districtId) {
       if (!mongoose.Types.ObjectId.isValid(districtId)) {
@@ -113,6 +181,27 @@ const getSubDistricts = async (request, reply) => {
       query.state = stateId;
     }
     if (search) query.name = { $regex: search, $options: 'i' };
+
+    if (page || limit) {
+      const pageNum = Math.max(1, Number(page) || 1);
+      const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+      const skip = (pageNum - 1) * limitNum;
+      const [subDistricts, total] = await Promise.all([
+        SubDistrict.find(query)
+          .populate('district', 'name')
+          .populate('state', 'name code')
+          .sort({ name: 1 })
+          .skip(skip)
+          .limit(limitNum)
+          .lean(),
+        SubDistrict.countDocuments(query),
+      ]);
+      return reply.status(200).send({
+        message: 'Sub-districts fetched successfully',
+        data: subDistricts,
+        pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
+      });
+    }
 
     const subDistricts = await SubDistrict.find(query)
       .populate('district', 'name')
@@ -216,6 +305,68 @@ const createSubDistrict = async (request, reply) => {
   }
 };
 
+const deleteState = async (request, reply) => {
+  try {
+    const { id } = request.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return reply.status(400).send({ message: 'Invalid state ID.' });
+    }
+    const usedInDistrict = await District.exists({ state: id });
+    if (usedInDistrict) {
+      return reply.status(400).send({ message: 'Delete districts in this state first.' });
+    }
+    const usedInNews = await News.exists({ state: id });
+    if (usedInNews) {
+      return reply.status(400).send({ message: 'State is referenced by existing news.' });
+    }
+    await State.findByIdAndDelete(id);
+    return reply.status(200).send({ message: 'State deleted successfully.' });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({ message: 'Failed to delete state.' });
+  }
+};
+
+const deleteDistrict = async (request, reply) => {
+  try {
+    const { id } = request.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return reply.status(400).send({ message: 'Invalid district ID.' });
+    }
+    const usedInSub = await SubDistrict.exists({ district: id });
+    if (usedInSub) {
+      return reply.status(400).send({ message: 'Delete sub-districts in this district first.' });
+    }
+    const usedInNews = await News.exists({ district: id });
+    if (usedInNews) {
+      return reply.status(400).send({ message: 'District is referenced by existing news.' });
+    }
+    await District.findByIdAndDelete(id);
+    return reply.status(200).send({ message: 'District deleted successfully.' });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({ message: 'Failed to delete district.' });
+  }
+};
+
+const deleteSubDistrict = async (request, reply) => {
+  try {
+    const { id } = request.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return reply.status(400).send({ message: 'Invalid sub-district ID.' });
+    }
+    const usedInNews = await News.exists({ subDistrict: id });
+    if (usedInNews) {
+      return reply.status(400).send({ message: 'Sub-district is referenced by existing news.' });
+    }
+    await SubDistrict.findByIdAndDelete(id);
+    return reply.status(200).send({ message: 'Sub-district deleted successfully.' });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({ message: 'Failed to delete sub-district.' });
+  }
+};
+
 module.exports = {
   validateGeographicHierarchy,
   getStates,
@@ -224,4 +375,7 @@ module.exports = {
   createState,
   createDistrict,
   createSubDistrict,
+  deleteState,
+  deleteDistrict,
+  deleteSubDistrict,
 };

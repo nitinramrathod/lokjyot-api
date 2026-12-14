@@ -7,17 +7,30 @@ const STAFF_AND_USER_ROLES = ['admin', 'writer', 'editor', 'reader', 'publisher'
 
 const getAll = async (request, reply) => {
   try {
-    const { role } = request.query;
+    const { role, search, page = 1, limit = 20 } = request.query;
     const query = {};
     if (role) query.role = role;
+    if (search) {
+      query.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
+        { mobile: { $regex: search, $options: 'i' } },
+      ];
+    }
 
-    const users = await User.find(query)
-      .select('-password')
-      .sort({ createdAt: -1 });
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+    const skip = (pageNum - 1) * limitNum;
+
+    const [users, total] = await Promise.all([
+      User.find(query).select('-password').sort({ createdAt: -1 }).skip(skip).limit(limitNum),
+      User.countDocuments(query),
+    ]);
 
     return reply.status(200).send({
       message: users.length ? 'Users fetched successfully' : 'No users found',
       data: users,
+      pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
     });
   } catch (error) {
     request.log.error(error);

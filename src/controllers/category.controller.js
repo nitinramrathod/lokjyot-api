@@ -10,17 +10,28 @@ const bodyParser = require('../utils/helper/bodyParser');
 // Get all categories
 const getAll = async (req, res) => {
     try {
-        const categories = await Category.find().sort({ createdAt: -1 });
+        const { search, page, limit } = req.query;
+        const query = {};
+        if (search) query.name = { $regex: search, $options: 'i' };
 
-        if (!categories.length) {
-            return res.status(404).send({
-                message: 'No categories found',
-                data: [],
+        if (page || limit) {
+            const pageNum = Math.max(1, Number(page) || 1);
+            const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+            const skip = (pageNum - 1) * limitNum;
+            const [categories, total] = await Promise.all([
+                Category.find(query).sort({ createdAt: -1 }).skip(skip).limit(limitNum),
+                Category.countDocuments(query),
+            ]);
+            return res.status(200).send({
+                message: categories.length ? 'Categories fetched successfully' : 'No categories found',
+                data: categories,
+                pagination: { page: pageNum, limit: limitNum, total, pages: Math.ceil(total / limitNum) },
             });
         }
 
+        const categories = await Category.find(query).sort({ createdAt: -1 });
         res.status(200).send({
-            message: 'Categories fetched successfully',
+            message: categories.length ? 'Categories fetched successfully' : 'No categories found',
             data: categories,
         });
     } catch (error) {

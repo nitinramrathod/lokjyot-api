@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const { connectDB } = require('../utils/dbConnection');
 const { State, District, SubDistrict } = require('../models/location.model');
 const Faq = require('../models/faq.model');
+const News = require('../models/news.model');
 
 const slugify = (text) =>
   String(text)
@@ -193,6 +194,15 @@ async function seedMasterData() {
   if (faqCount === 0) {
     await Faq.insertMany(FAQ_SEED);
     console.log(`Seeded ${FAQ_SEED.length} default FAQs.`);
+  }
+
+  // Backfill transliterated slugs for any existing News without a slug
+  const newsWithoutSlug = await News.find({ $or: [{ slug: { $exists: false } }, { slug: '' }, { slug: null }] });
+  for (const item of newsWithoutSlug) {
+    await item.save();
+  }
+  if (newsWithoutSlug.length > 0) {
+    console.log(`Backfilled slugs for ${newsWithoutSlug.length} existing news items.`);
   }
 
   console.log('Master geographic data & FAQs seeded successfully.');
