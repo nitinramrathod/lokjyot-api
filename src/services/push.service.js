@@ -99,8 +99,13 @@ const dispatchPushNotifications = async ({
   const isReady = configureVapid();
 
   // Deduplicate personalized/breaking notifications for the same news item
+  // (only skip if a previous dispatch actually succeeded or partially succeeded)
   if (newsId) {
-    const existingLog = await NotificationLog.findOne({ news: newsId, type });
+    const existingLog = await NotificationLog.findOne({
+      news: newsId,
+      type,
+      status: { $in: ['sent', 'partial'] },
+    });
     if (existingLog) {
       return {
         skipped: true,
