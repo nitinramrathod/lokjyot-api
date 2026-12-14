@@ -76,11 +76,11 @@ const newsValidationSchema = Joi.object({
         }),
     location: Joi.string()
         .max(100)
-        .required()
+        .allow('')
+        .optional()
         .messages({
             'string.base': 'Location must be a valid string.',
             'string.max': 'Location should not exceed 100 characters.',
-            'any.required': 'Location is required.',
         }),
     long_description: Joi.string()
         .required()

@@ -1,11 +1,24 @@
 const tagController = require('../controllers/tag.controller');
-const { validateTag } = require('../schema-validation/tag.validation');
-async function routes(fastify, options){
-    fastify.get("/",  tagController.getAll);
-    fastify.get("/:id", tagController.getSingle);
-    fastify.post("/", tagController.create);
-    fastify.put("/:id", tagController.update);
-    fastify.delete("/:id", tagController.destroy);
+const { requireRoles } = require('../middleware/rbac.middleware');
+
+async function tagRoutes(fastify) {
+  fastify.get('/', tagController.getAll);
+  fastify.get('/:id', tagController.getSingle);
+  fastify.post(
+    '/',
+    { preHandler: [fastify.authenticate, requireRoles('admin', 'editor')] },
+    tagController.create
+  );
+  fastify.put(
+    '/:id',
+    { preHandler: [fastify.authenticate, requireRoles('admin', 'editor')] },
+    tagController.update
+  );
+  fastify.delete(
+    '/:id',
+    { preHandler: [fastify.authenticate, requireRoles('admin', 'editor')] },
+    tagController.destroy
+  );
 }
 
-module.exports = routes;
+module.exports = tagRoutes;

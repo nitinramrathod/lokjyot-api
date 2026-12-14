@@ -51,14 +51,6 @@ const getSingle = async (req, res) => {
             });
         }
 
-        const mappedWithNews = await News.findOne({ category: id });
-
-        if (mappedWithNews) {
-            return res.status(400).send({
-                message: 'Category is associated with news. Cannot delete.',
-            });
-        }
-
         res.status(200).send({
             message: 'Category fetched successfully',
             data: category,

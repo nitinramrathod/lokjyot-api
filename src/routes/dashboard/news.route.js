@@ -1,15 +1,40 @@
 const newsController = require('../../controllers/news.controller');
-const { validateNews } = require('../../schema-validation/news.validation');
-async function routes(fastify, options){
-    fastify.get("/", {preHandler:fastify.authenticate},  newsController.adminGetAll);
-    fastify.get("/:id", newsController.getSingle);
-    fastify.post("/", {preHandler:fastify.authenticate}, newsController.create);
-    fastify.put("/:id", {preHandler:fastify.authenticate}, newsController.update);
-    fastify.delete("/:id", { preHandler: fastify.authenticate }, newsController.destroy);
+const { requireRoles } = require('../../middleware/rbac.middleware');
 
-    // Add the changeStatus API route
-    fastify.post("/change-status/:id", { preHandler: fastify.authenticate }, newsController.changeStatus);
+async function adminNewsRoutes(fastify) {
+  const staffRoles = requireRoles('admin', 'editor', 'writer');
+  const editorialRoles = requireRoles('admin', 'editor');
 
+  fastify.get(
+    '/',
+    { preHandler: [fastify.authenticate, staffRoles] },
+    newsController.adminGetAll
+  );
+  fastify.get(
+    '/:id',
+    { preHandler: [fastify.authenticate, staffRoles] },
+    newsController.getSingle
+  );
+  fastify.post(
+    '/',
+    { preHandler: [fastify.authenticate, staffRoles] },
+    newsController.create
+  );
+  fastify.put(
+    '/:id',
+    { preHandler: [fastify.authenticate, staffRoles] },
+    newsController.update
+  );
+  fastify.delete(
+    '/:id',
+    { preHandler: [fastify.authenticate, editorialRoles] },
+    newsController.destroy
+  );
+  fastify.post(
+    '/change-status/:id',
+    { preHandler: [fastify.authenticate, editorialRoles] },
+    newsController.changeStatus
+  );
 }
 
-module.exports = routes;
+module.exports = adminNewsRoutes;

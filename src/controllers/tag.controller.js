@@ -162,19 +162,19 @@ const destroy = async (req, res) => {
             });
         }
 
-        const tag = await Tag.findByIdAndDelete(id);
-
-        if (!tag) {
-            return res.status(404).send({
-                message: 'Tag not found.',
-            });
-        }
-
         const mappedWithNews = await News.findOne({ tags: { $in: [id] } });
 
         if (mappedWithNews) {
             return res.status(400).send({
                 message: 'Tag is associated with news articles. Cannot delete.',
+            });
+        }
+
+        const tag = await Tag.findByIdAndDelete(id);
+
+        if (!tag) {
+            return res.status(404).send({
+                message: 'Tag not found.',
             });
         }
 

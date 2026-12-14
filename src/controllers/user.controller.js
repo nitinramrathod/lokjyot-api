@@ -1,237 +1,192 @@
 const User = require('../models/user.model');
 const mongoose = require('mongoose');
 const { validateUser } = require('../schema-validation/user.validation');
-const bodyParser = require('../utils/helper/bodyParser');
+const parseRequestBody = require('../utils/helper/parseRequestBody');
+
+const STAFF_AND_USER_ROLES = ['admin', 'writer', 'editor', 'reader', 'publisher'];
 
 const getAll = async (request, reply) => {
-    try {
-        // Fetch all expenses from the database
-        const news = await User.find().sort({ createdAt: -1 });
+  try {
+    const { role } = request.query;
+    const query = {};
+    if (role) query.role = role;
 
-        // If no expenses found, return an empty array with a message
-        if (news.length === 0) {
-            return reply.status(404).send({
-                message: 'No news found',
-                data: []
-            });
-        }
+    const users = await User.find(query)
+      .select('-password')
+      .sort({ createdAt: -1 });
 
-        // If expenses are found, return them wrapped in a data field
-        reply.status(200).send({
-            message: 'User fetched successfully',
-            data: news
-        });
-
-    } catch (error) {
-        // Log the error for debugging
-        console.error(error);
-
-        // Send a standardized error response
-        reply.status(500).send({
-            message: 'An error occurred while fetching the news.',
-            error: error.message
-        });
-    }
+    return reply.status(200).send({
+      message: users.length ? 'Users fetched successfully' : 'No users found',
+      data: users,
+    });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({
+      message: 'An error occurred while fetching users.',
+      error: error.message,
+    });
+  }
 };
+
+const getPublicWriters = async (_request, reply) => {
+  try {
+    const writers = await User.find({
+      role: { $in: ['admin', 'writer', 'editor', 'publisher'] },
+      isActive: { $ne: false },
+    })
+      .select('name bio image role')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return reply.status(200).send({
+      message: 'Writers fetched successfully',
+      data: writers,
+    });
+  } catch (error) {
+    return reply.status(500).send({ message: 'Failed to fetch writers.' });
+  }
+};
+
 const getSingle = async (request, reply) => {
-    try {
-        if (!mongoose.Types.ObjectId.isValid(request.params.id)) {
-            return reply.status(400).send({
-                message: 'Invalid User ID format'
-            });
-        }
-
-        const expense = await User.findById(request.params.id);
-
-        if (!expense) {
-            return reply.status(404).send({
-                message: 'User not found'
-            });
-        }
-
-        reply.status(200).send({
-            data: expense
-        });
-
-    } catch (error) {
-        // General error handling
-        console.error(error);
-        reply.status(500).send({
-            message: 'An error occurred while fetching the expense.',
-            error: error.message
-        });
+  try {
+    if (!mongoose.Types.ObjectId.isValid(request.params.id)) {
+      return reply.status(400).send({ message: 'Invalid User ID format' });
     }
+
+    const user = await User.findById(request.params.id).select('-password');
+    if (!user) {
+      return reply.status(404).send({ message: 'User not found' });
+    }
+
+    return reply.status(200).send({ data: user });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({
+      message: 'An error occurred while fetching the user.',
+      error: error.message,
+    });
+  }
 };
 
 const create = async (request, reply) => {
-    try {
+  try {
+    const fields = await parseRequestBody(request);
+    const validationResponse = await validateUser(fields, reply);
+    if (validationResponse) return;
 
-        if (!request.isMultipart()) {
-            return reply.status(422).send({ error: "Request must be multipart/form-data" });
-        }
+    const { name, email, password, role, image, bio, mobile } = fields;
 
-        let fields = await bodyParser(request);
-
-        const validationResponse = await validateUser(fields, reply);
-        if (validationResponse) return;
-
-        const {
-            name,
-            email,
-            password,
-            role,
-            image,
-            bio,
-            mobile
-        } = fields;
-
-        const allowedRoles = ["admin", "publisher"];
-
-        if (!allowedRoles.includes(role)) {
-            return reply.status(422).send({
-                message: "Invalid role. Allowed roles are: " + allowedRoles.join(", "),
-            });
-        }
-
-        const news = await User.create({
-            name,
-            email,
-            password,
-            role,
-            image,
-            mobile,
-            bio
-        });
-
-        // Send success response
-        reply.status(201).send({
-            data: news,
-            message: "User created successfully."
-        });
-    } catch (error) {
-        console.error(error);
-        reply.status(500).send({
-            message: "Failed to create user.",
-            error: error
-        });
+    if (!STAFF_AND_USER_ROLES.includes(role)) {
+      return reply.status(422).send({
+        message: 'Invalid role. Allowed roles are: ' + STAFF_AND_USER_ROLES.join(', '),
+      });
     }
+
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const existing = await User.findOne({ email: normalizedEmail });
+    if (existing) {
+      return reply.status(409).send({ message: 'A user with this email already exists.' });
+    }
+
+    const user = await User.create({
+      name,
+      email: normalizedEmail,
+      password,
+      role: role === 'publisher' ? 'writer' : role,
+      image: image || '',
+      mobile: mobile || '',
+      bio: bio || '',
+      emailVerified: true,
+    });
+
+    return reply.status(201).send({
+      data: user,
+      message: 'User created successfully.',
+    });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({
+      message: 'Failed to create user.',
+      error: error.message,
+    });
+  }
 };
 
 const update = async (request, reply) => {
-    try {
-
-        
-        if (!request.isMultipart()) {
-            return reply.status(422).send({ error: "Request must be multipart/form-data" });
-        }
-
-        let fields = await bodyParser(request);
-
-        const validationResponse = await validateUser(fields, reply, true);
-        if (validationResponse) return;
-
-        const { id } = request.params;
-        const updateData = fields;
-
-        const user = await User.findById(id);
-
-        if (!user) {
-            return reply.status(404).send({
-                message: 'User not found.'
-            });
-        }
-
-        const updatedUser = await User.findByIdAndUpdate(id, updateData, {
-            new: true,           // Returns the updated document
-            runValidators: true, // Ensures validation is run on update
-        });
-
-        if (!updatedUser) {
-            return reply.status(400).send({
-                message: 'Failed to update expense.',
-            });
-        }
-
-        // Return the updated data
-        reply.status(200).send({
-            data: updatedUser,  // Send back the updated document
-            message: 'Data updated successfully.'
-        });
-
-    } catch (error) {
-        // Handle validation error and send a formatted response
-        if (error.name === 'ValidationError') {
-            // Collect validation errors in an object where the field name is the key
-            const validationErrors = {};
-
-            // Loop through all the validation errors and format them
-            Object.values(error.errors).forEach(err => {
-                const field = err.path;  // The field name
-                const message = err.message;  // The error message
-
-                // If this field already has an error array, push the message, else create a new array
-                if (!validationErrors[field]) {
-                    validationErrors[field] = [];
-                }
-                validationErrors[field].push(message);
-            });
-
-            return reply.status(400).send({
-                message: 'Validation failed',
-                errors: validationErrors
-            });
-        }
-
-        // Handle other types of errors (non-validation errors)
-        console.error(error);
-        return reply.status(500).send({
-            message: 'An error occurred while updating the expense.',
-            error: error.message
-        });
+  try {
+    const { id } = request.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return reply.status(400).send({ message: 'Invalid User ID format' });
     }
+
+    const fields = await parseRequestBody(request);
+    const validationResponse = await validateUser(fields, reply, true);
+    if (validationResponse) return;
+
+    const user = await User.findById(id);
+    if (!user) {
+      return reply.status(404).send({ message: 'User not found.' });
+    }
+
+    if (fields.role && !STAFF_AND_USER_ROLES.includes(fields.role)) {
+      return reply.status(422).send({ message: 'Invalid role.' });
+    }
+
+    if (fields.name !== undefined) user.name = fields.name;
+    if (fields.email !== undefined) user.email = String(fields.email).toLowerCase().trim();
+    if (fields.role !== undefined) user.role = fields.role === 'publisher' ? 'writer' : fields.role;
+    if (fields.bio !== undefined) user.bio = fields.bio;
+    if (fields.mobile !== undefined) user.mobile = fields.mobile;
+    if (fields.image !== undefined) user.image = fields.image;
+    if (fields.isActive !== undefined) user.isActive = fields.isActive === true || fields.isActive === 'true';
+    if (fields.password) user.password = fields.password; // Triggers pre-save bcrypt hash!
+
+    await user.save();
+
+    return reply.status(200).send({
+      data: user,
+      message: 'User updated successfully.',
+    });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({
+      message: 'An error occurred while updating the user.',
+      error: error.message,
+    });
+  }
 };
+
 const destroy = async (request, reply) => {
-    try {
-        const { id } = request.params;
-
-        // Check if the provided ID is a valid ObjectId
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            return reply.status(400).send({
-                message: 'Invalid User ID format'
-            });
-        }
-
-        // Attempt to find and delete the expense by ID
-        const expense = await User.findByIdAndDelete(id);
-
-        // If no expense was found to delete, return a 404 error
-        if (!expense) {
-            return reply.status(404).send({
-                message: 'User not found'
-            });
-        }
-
-        // Successfully deleted, return a success message
-        reply.status(200).send({
-            message: 'Record deleted successfully.'
-        });
-
-    } catch (error) {
-        // Log the error for debugging purposes
-        console.error(error);
-
-        // Return a standardized error response
-        reply.status(500).send({
-            message: 'An error occurred while deleting the expense.',
-            error: error.message
-        });
+  try {
+    const { id } = request.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return reply.status(400).send({ message: 'Invalid User ID format' });
     }
+
+    if (String(request.user?.userId) === String(id)) {
+      return reply.status(400).send({ message: 'You cannot delete your own active admin account.' });
+    }
+
+    const user = await User.findByIdAndDelete(id);
+    if (!user) {
+      return reply.status(404).send({ message: 'User not found' });
+    }
+
+    return reply.status(200).send({ message: 'Record deleted successfully.' });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({
+      message: 'An error occurred while deleting the user.',
+      error: error.message,
+    });
+  }
 };
 
 module.exports = {
-    getAll,
-    getSingle,
-    create,
-    update,
-    destroy
-}
+  getAll,
+  getPublicWriters,
+  getSingle,
+  create,
+  update,
+  destroy,
+};

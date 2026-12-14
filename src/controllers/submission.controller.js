@@ -10,17 +10,11 @@ const getAll = async (request, reply) => {
 
         const query = {};
 
-        const stringSearch = (query, filter) => {
-            if (filter) {
-                query.name = { $regex: filter, $options: 'i' };
-            }
-        }
-
-        stringSearch(query, name);
-        stringSearch(query, message);
-        stringSearch(query, mobile);
-        stringSearch(query, email);
-        stringSearch(query, title);
+        if (name) query.name = { $regex: name, $options: 'i' };
+        if (message) query.message = { $regex: message, $options: 'i' };
+        if (mobile) query.mobile = { $regex: mobile, $options: 'i' };
+        if (email) query.email = { $regex: email, $options: 'i' };
+        if (title) query.title = { $regex: title, $options: 'i' };
 
         // Fetch news with filters and populate related fields
         const submissions = await Submission.find(query).sort({ createdAt: -1 });
