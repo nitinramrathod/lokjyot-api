@@ -5,8 +5,7 @@ const { validateNews } = require('../schema-validation/news.validation');
 const { validateGeographicHierarchy } = require('./location.controller');
 const { getRelatedArticles } = require('../services/recommendation.service');
 const {
-  findMatchingSubscriptions,
-  dispatchPushNotifications,
+  notifySubscribersForPublishedNews,
 } = require('../services/push.service');
 const { normalizeRole } = require('../middleware/rbac.middleware');
 const { transliterateSlug } = require('../utils/helper/slugify');
@@ -407,6 +406,10 @@ const create = async (request, reply) => {
       author_name: fields.author_name,
     });
 
+    if (news.status === 'active') {
+      notifySubscribersForPublishedNews(news, request.user?.userId, request.log);
+    }
+
     return reply.status(201).send({
       data: news,
       message: 'News created successfully.',
@@ -489,6 +492,10 @@ const update = async (request, reply) => {
       runValidators: true,
     }).populate(POPULATE_FIELDS);
 
+    if (updatedNews?.status === 'active') {
+      notifySubscribersForPublishedNews(updatedNews, request.user?.userId, request.log);
+    }
+
     return reply.status(200).send({
       data: updatedNews,
       message: 'News updated successfully.',
@@ -552,7 +559,7 @@ const changeStatus = async (request, reply) => {
     const updatedNews = await News.findByIdAndUpdate(id, updatePayload, {
       new: true,
       runValidators: true,
-    });
+    }).populate('category', 'name slug');
 
     if (!updatedNews) {
       return reply.status(404).send({ message: 'News not found' });
@@ -560,30 +567,7 @@ const changeStatus = async (request, reply) => {
 
     // Trigger personalized push notifications when article is approved/published
     if (status === 'active') {
-      setImmediate(async () => {
-        try {
-          const subs = await findMatchingSubscriptions(updatedNews, {
-            includeAllIfEmpty: updatedNews.isBreaking,
-          });
-          if (subs.length > 0) {
-            await dispatchPushNotifications({
-              subscriptions: subs,
-              title: updatedNews.isBreaking
-                ? `BREAKING: ${updatedNews.name}`
-                : updatedNews.name,
-              body:
-                updatedNews.short_description?.slice(0, 140) ||
-                'Tap to read the full story on Lokjyot News.',
-              url: `/news/latest/${updatedNews.slug || updatedNews._id}`,
-              type: updatedNews.isBreaking ? 'breaking' : 'personalized',
-              newsId: updatedNews._id,
-              sentBy: request.user?.userId,
-            });
-          }
-        } catch (pushErr) {
-          request.log.error(pushErr, 'Failed to dispatch article push notification');
-        }
-      });
+      notifySubscribersForPublishedNews(updatedNews, request.user?.userId, request.log);
     }
 
     return reply.status(200).send({

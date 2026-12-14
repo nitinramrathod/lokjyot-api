@@ -1,6 +1,7 @@
 const webpush = require('web-push');
 const PushSubscription = require('../models/pushSubscription.model');
 const NotificationLog = require('../models/notificationLog.model');
+const User = require('../models/user.model');
 
 let vapidConfigured = false;
 
@@ -21,19 +22,47 @@ const configureVapid = () => {
 
 const getVapidPublicKey = () => process.env.VAPID_PUBLIC_KEY || '';
 
+const extractId = (val) => (val && typeof val === 'object' && val._id ? val._id : val);
+
+const extractIds = (arr) =>
+  Array.isArray(arr) ? arr.map(extractId).filter(Boolean) : [];
+
 /**
  * Finds active push subscriptions matching a news article's location, category, or tags.
+ * Checks both PushSubscription.preferences and linked User.preferences.
  * Subscriptions with empty preferences receive general/breaking updates if requested.
  */
 const findMatchingSubscriptions = async (news, { includeAllIfEmpty = false } = {}) => {
   const orConditions = [];
 
-  if (news.state) orConditions.push({ 'preferences.states': news.state });
-  if (news.district) orConditions.push({ 'preferences.districts': news.district });
-  if (news.subDistrict) orConditions.push({ 'preferences.subDistricts': news.subDistrict });
-  if (news.category) orConditions.push({ 'preferences.categories': news.category });
-  if (Array.isArray(news.tags) && news.tags.length > 0) {
-    orConditions.push({ 'preferences.tags': { $in: news.tags } });
+  const stateId = extractId(news.state);
+  const districtId = extractId(news.district);
+  const subDistrictId = extractId(news.subDistrict);
+  const categoryId = extractId(news.category);
+  const tagIds = extractIds(news.tags);
+
+  if (stateId) orConditions.push({ 'preferences.states': stateId });
+  if (districtId) orConditions.push({ 'preferences.districts': districtId });
+  if (subDistrictId) orConditions.push({ 'preferences.subDistricts': subDistrictId });
+  if (categoryId) orConditions.push({ 'preferences.categories': categoryId });
+  if (tagIds.length > 0) {
+    orConditions.push({ 'preferences.tags': { $in: tagIds } });
+  }
+
+  // Also match users whose reader-mode User.preferences match this article
+  if (orConditions.length > 0) {
+    const matchingUsers = await User.find({
+      isActive: true,
+      $or: orConditions,
+    })
+      .select('_id')
+      .lean();
+
+    if (matchingUsers.length > 0) {
+      orConditions.push({
+        user: { $in: matchingUsers.map((u) => u._id) },
+      });
+    }
   }
 
   if (includeAllIfEmpty) {
@@ -61,6 +90,7 @@ const dispatchPushNotifications = async ({
   title,
   body,
   url = '/',
+  image = '',
   icon = '/images/jalnalokjyot.png',
   type = 'announcement',
   newsId = null,
@@ -84,9 +114,11 @@ const dispatchPushNotifications = async ({
     title,
     body,
     url,
+    ...(image ? { image } : {}),
     icon,
     badge: icon,
     type,
+    ...(newsId ? { newsId: String(newsId) } : {}),
     timestamp: Date.now(),
   });
 
@@ -154,9 +186,48 @@ const dispatchPushNotifications = async ({
   };
 };
 
+/**
+ * Dispatches personalized (or breaking) push notifications in the background
+ * whenever a news article becomes active/published.
+ */
+const notifySubscribersForPublishedNews = (news, sentBy = null, logger = console) => {
+  if (!news || news.status !== 'active') return;
+
+  setImmediate(async () => {
+    try {
+      const subs = await findMatchingSubscriptions(news, {
+        includeAllIfEmpty: Boolean(news.isBreaking),
+      });
+      if (subs.length === 0) return;
+
+      const categorySlug =
+        (news.category && typeof news.category === 'object' && news.category.slug) || 'latest';
+      const articleSlug = news.slug || String(news._id);
+
+      await dispatchPushNotifications({
+        subscriptions: subs,
+        title: news.isBreaking ? `BREAKING: ${news.name}` : news.name,
+        body:
+          news.short_description?.slice(0, 140) ||
+          'Tap to read the full story on Lokjyot News.',
+        url: `/news/${encodeURIComponent(categorySlug)}/${encodeURIComponent(articleSlug)}`,
+        image: news.image || '',
+        type: news.isBreaking ? 'breaking' : 'personalized',
+        newsId: news._id,
+        sentBy,
+      });
+    } catch (pushErr) {
+      if (logger && typeof logger.error === 'function') {
+        logger.error(pushErr, 'Failed to dispatch article push notification');
+      }
+    }
+  });
+};
+
 module.exports = {
   configureVapid,
   getVapidPublicKey,
   findMatchingSubscriptions,
   dispatchPushNotifications,
+  notifySubscribersForPublishedNews,
 };
