@@ -34,6 +34,14 @@ describe('Lokjyot API - Security, RBAC & Core Services', () => {
     assert.match(body.message, /Lokjyot/);
   });
 
+  it('GET /health returns 200 ok status', async () => {
+    const res = await app.inject({ method: 'GET', url: '/health' });
+    assert.equal(res.statusCode, 200);
+    const body = res.json();
+    assert.equal(body.status, 'ok');
+    assert.ok('uptime' in body);
+  });
+
   it('GET /api/v1/push/vapid-public-key returns 200', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/push/vapid-public-key' });
     assert.equal(res.statusCode, 200);

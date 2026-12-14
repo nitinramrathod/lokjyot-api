@@ -113,6 +113,16 @@ function buildApp(opts = {}) {
     return reply.status(200).send({ message: 'Welcome to Lokjyot News API' });
   });
 
+  fastify.get('/health', async (_req, reply) => {
+    const mongoose = require('mongoose');
+    return reply.status(200).send({
+      status: 'ok',
+      uptime: Math.round(process.uptime()),
+      dbConnected: mongoose.connection.readyState === 1,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   // Public & Core Routes
   fastify.register(newsRoute, { prefix: '/api/v1/news' });
   fastify.register(faqRoute, { prefix: '/api/v1/faqs' });
