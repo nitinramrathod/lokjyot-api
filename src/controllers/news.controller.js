@@ -407,7 +407,7 @@ const create = async (request, reply) => {
     });
 
     if (news.status === 'active') {
-      notifySubscribersForPublishedNews(news, request.user?.userId, request.log);
+      await notifySubscribersForPublishedNews(news, request.user?.userId, request.log);
     }
 
     return reply.status(201).send({
@@ -493,7 +493,7 @@ const update = async (request, reply) => {
     }).populate(POPULATE_FIELDS);
 
     if (updatedNews?.status === 'active') {
-      notifySubscribersForPublishedNews(updatedNews, request.user?.userId, request.log);
+      await notifySubscribersForPublishedNews(updatedNews, request.user?.userId, request.log);
     }
 
     return reply.status(200).send({
@@ -567,7 +567,7 @@ const changeStatus = async (request, reply) => {
 
     // Trigger personalized push notifications when article is approved/published
     if (status === 'active') {
-      notifySubscribersForPublishedNews(updatedNews, request.user?.userId, request.log);
+      await notifySubscribersForPublishedNews(updatedNews, request.user?.userId, request.log);
     }
 
     return reply.status(200).send({

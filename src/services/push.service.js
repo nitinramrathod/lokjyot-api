@@ -187,41 +187,40 @@ const dispatchPushNotifications = async ({
 };
 
 /**
- * Dispatches personalized (or breaking) push notifications in the background
+ * Dispatches personalized (or breaking) push notifications
  * whenever a news article becomes active/published.
  */
-const notifySubscribersForPublishedNews = (news, sentBy = null, logger = console) => {
-  if (!news || news.status !== 'active') return;
+const notifySubscribersForPublishedNews = async (news, sentBy = null, logger = console) => {
+  if (!news || news.status !== 'active') return null;
 
-  setImmediate(async () => {
-    try {
-      const subs = await findMatchingSubscriptions(news, {
-        includeAllIfEmpty: Boolean(news.isBreaking),
-      });
-      if (subs.length === 0) return;
+  try {
+    const subs = await findMatchingSubscriptions(news, {
+      includeAllIfEmpty: Boolean(news.isBreaking),
+    });
+    if (subs.length === 0) return { skipped: true, reason: 'No matching active subscriptions.' };
 
-      const categorySlug =
-        (news.category && typeof news.category === 'object' && news.category.slug) || 'latest';
-      const articleSlug = news.slug || String(news._id);
+    const categorySlug =
+      (news.category && typeof news.category === 'object' && news.category.slug) || 'latest';
+    const articleSlug = news.slug || String(news._id);
 
-      await dispatchPushNotifications({
-        subscriptions: subs,
-        title: news.isBreaking ? `BREAKING: ${news.name}` : news.name,
-        body:
-          news.short_description?.slice(0, 140) ||
-          'Tap to read the full story on Lokjyot News.',
-        url: `/news/${encodeURIComponent(categorySlug)}/${encodeURIComponent(articleSlug)}`,
-        image: news.image || '',
-        type: news.isBreaking ? 'breaking' : 'personalized',
-        newsId: news._id,
-        sentBy,
-      });
-    } catch (pushErr) {
-      if (logger && typeof logger.error === 'function') {
-        logger.error(pushErr, 'Failed to dispatch article push notification');
-      }
+    return await dispatchPushNotifications({
+      subscriptions: subs,
+      title: news.isBreaking ? `BREAKING: ${news.name}` : news.name,
+      body:
+        news.short_description?.slice(0, 140) ||
+        'Tap to read the full story on Lokjyot News.',
+      url: `/news/${encodeURIComponent(categorySlug)}/${encodeURIComponent(articleSlug)}`,
+      image: news.image || '',
+      type: news.isBreaking ? 'breaking' : 'personalized',
+      newsId: news._id,
+      sentBy,
+    });
+  } catch (pushErr) {
+    if (logger && typeof logger.error === 'function') {
+      logger.error(pushErr, 'Failed to dispatch article push notification');
     }
-  });
+    return null;
+  }
 };
 
 module.exports = {
