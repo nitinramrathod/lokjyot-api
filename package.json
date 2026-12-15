@@ -8,6 +8,7 @@
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
     "seed": "node src/scripts/seedMasterData.js",
+    "seed:taxonomy": "node src/scripts/seedCategoriesAndTags.js",
     "test": "node --test tests/*.test.js"
   },
   "author": "Nitin Ram Rathod",
