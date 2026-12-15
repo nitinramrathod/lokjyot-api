@@ -2,6 +2,7 @@ const Joi = require('joi');
 const mongoose = require('mongoose');
 const { State, District, SubDistrict } = require('../models/location.model');
 const News = require('../models/news.model');
+const SiteSetting = require('../models/siteSetting.model');
 const { handleValidationError } = require('../utils/helper/validationErrorMessage');
 const parseRequestBody = require('../utils/helper/parseRequestBody');
 
@@ -367,6 +368,83 @@ const deleteSubDistrict = async (request, reply) => {
   }
 };
 
+const getNewsArea = async (request, reply) => {
+  try {
+    const doc = await SiteSetting.findOne({ key: 'default_news_area' })
+      .populate('state', 'name code')
+      .populate('districts', 'name state')
+      .lean();
+
+    if (doc?.districts?.length > 0) {
+      return reply.status(200).send({
+        data: {
+          state: doc.state || null,
+          districts: doc.districts.slice(0, 3),
+        },
+      });
+    }
+
+    // Default to Jalna district when no custom area is configured
+    const jalnaDistrict = await District.findOne({ name: /^jalna$/i })
+      .populate('state', 'name code')
+      .lean();
+
+    return reply.status(200).send({
+      data: {
+        state: jalnaDistrict?.state || null,
+        districts: jalnaDistrict
+          ? [{ _id: jalnaDistrict._id, name: jalnaDistrict.name, state: jalnaDistrict.state?._id }]
+          : [],
+      },
+    });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({ message: 'Failed to load news area settings.' });
+  }
+};
+
+const updateNewsArea = async (request, reply) => {
+  try {
+    const fields = await parseRequestBody(request);
+    const stateId = fields.state && mongoose.Types.ObjectId.isValid(fields.state) ? fields.state : null;
+    const rawDistricts = Array.isArray(fields.districts) ? fields.districts : [];
+    const districtIds = rawDistricts
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .slice(0, 3);
+
+    if (rawDistricts.length > 3) {
+      return reply.status(400).send({ message: 'Maximum 3 districts can be selected for the homepage news area.' });
+    }
+
+    const updated = await SiteSetting.findOneAndUpdate(
+      { key: 'default_news_area' },
+      {
+        $set: {
+          key: 'default_news_area',
+          state: stateId,
+          districts: districtIds,
+          updatedBy: request.user?.userId || null,
+        },
+      },
+      { new: true, upsert: true }
+    )
+      .populate('state', 'name code')
+      .populate('districts', 'name state')
+      .lean();
+
+    return reply.status(200).send({
+      message: 'Homepage news area updated successfully.',
+      data: {
+        state: updated?.state || null,
+        districts: updated?.districts || [],
+      },
+    });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({ message: 'Failed to update news area settings.' });
+  }
+};
+
 module.exports = {
   validateGeographicHierarchy,
   getStates,
@@ -378,4 +456,6 @@ module.exports = {
   deleteState,
   deleteDistrict,
   deleteSubDistrict,
+  getNewsArea,
+  updateNewsArea,
 };

@@ -69,7 +69,9 @@ const updatePreferences = async (request, reply) => {
 
     const schema = Joi.object({
       states: objectIdArray,
-      districts: objectIdArray,
+      districts: objectIdArray.max(3).messages({
+        'array.max': 'You can select a maximum of 3 preferred districts.',
+      }),
       subDistricts: objectIdArray,
       categories: objectIdArray,
       tags: objectIdArray,

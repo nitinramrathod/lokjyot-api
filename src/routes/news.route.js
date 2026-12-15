@@ -3,6 +3,7 @@ const { requireRoles } = require('../middleware/rbac.middleware');
 
 async function newsRoutes(fastify) {
   fastify.get('/', newsController.getAll);
+  fastify.get('/by-districts', newsController.getByDistricts);
   fastify.get('/:id', newsController.getSingle);
   fastify.get('/:id/related', newsController.getRelated);
   fastify.post('/:id/view', newsController.incrementView);

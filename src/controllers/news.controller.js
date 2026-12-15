@@ -684,8 +684,90 @@ const toggleFlags = async (request, reply) => {
   }
 };
 
+const getByDistricts = async (request, reply) => {
+  try {
+    const { districts = '', perDistrict = 3, equalize = 'true' } = request.query;
+    const districtIds = String(districts)
+      .split(',')
+      .map((s) => s.trim())
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .slice(0, 3);
+
+    if (districtIds.length === 0) {
+      return reply.status(200).send({ message: 'No districts provided', data: { groups: [], items: [] } });
+    }
+
+    const limitPer = Math.min(6, Math.max(1, Number(perDistrict) || 3));
+    const baseQuery = {
+      status: 'active',
+      $or: [{ scheduledAt: null }, { scheduledAt: { $lte: new Date() } }],
+    };
+
+    const { District } = require('../models/location.model');
+    const districtDocs = await District.find({ _id: { $in: districtIds } })
+      .populate('state', 'name code')
+      .lean();
+    const distMap = new Map(districtDocs.map((d) => [String(d._id), d]));
+
+    const rawGroups = await Promise.all(
+      districtIds.map(async (dId) => {
+        const distDoc = distMap.get(String(dId));
+        const distName = distDoc?.name || '';
+        const q = {
+          ...baseQuery,
+          $and: [
+            distName
+              ? {
+                  $or: [
+                    { district: dId },
+                    { location: { $regex: distName, $options: 'i' } },
+                  ],
+                }
+              : { district: dId },
+          ],
+        };
+        const items = await News.find(q)
+          .populate(POPULATE_FIELDS)
+          .sort({ publish_date: -1, createdAt: -1 })
+          .limit(limitPer)
+          .lean();
+        return {
+          district: distDoc || { _id: dId, name: 'District' },
+          items,
+        };
+      })
+    );
+
+    let groups = rawGroups;
+    if (equalize === 'true' && rawGroups.length > 1) {
+      const counts = rawGroups.map((g) => g.items.length);
+      const minCount = Math.min(...counts);
+      if (minCount > 0) {
+        groups = rawGroups.map((g) => ({
+          ...g,
+          items: g.items.slice(0, minCount),
+        }));
+      }
+    }
+
+    const items = groups.flatMap((g) => g.items);
+
+    return reply.status(200).send({
+      message: 'District news fetched successfully',
+      data: {
+        groups,
+        items,
+      },
+    });
+  } catch (error) {
+    request.log.error(error);
+    return reply.status(500).send({ message: 'Failed to fetch district news.' });
+  }
+};
+
 module.exports = {
   getAll,
+  getByDistricts,
   getSingle,
   getRelated,
   incrementView,

@@ -5,6 +5,12 @@ async function locationRoutes(fastify) {
   fastify.get('/states', locationController.getStates);
   fastify.get('/districts', locationController.getDistricts);
   fastify.get('/sub-districts', locationController.getSubDistricts);
+  fastify.get('/news-area', locationController.getNewsArea);
+  fastify.put(
+    '/news-area',
+    { preHandler: [fastify.authenticate, requireRoles('admin')] },
+    locationController.updateNewsArea
+  );
 
   fastify.post(
     '/states',
