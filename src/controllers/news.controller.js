@@ -449,7 +449,11 @@ const create = async (request, reply) => {
     });
 
     if (news.status === 'active') {
-      await notifySubscribersForPublishedNews(news, request.user?.userId, request.log);
+      try {
+        await notifySubscribersForPublishedNews(news, request.user?.userId, request.log);
+      } catch (pushErr) {
+        request.log?.error?.(pushErr, 'Non-blocking push notification error on create');
+      }
     }
 
     return reply.status(201).send({
@@ -543,7 +547,11 @@ const update = async (request, reply) => {
     });
 
     if (updatedNews?.status === 'active') {
-      await notifySubscribersForPublishedNews(updatedNews, request.user?.userId, request.log);
+      try {
+        await notifySubscribersForPublishedNews(updatedNews, request.user?.userId, request.log);
+      } catch (pushErr) {
+        request.log?.error?.(pushErr, 'Non-blocking push notification error on update');
+      }
     }
 
     return reply.status(200).send({

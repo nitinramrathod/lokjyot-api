@@ -85,10 +85,22 @@ const newsValidationSchema = Joi.object({
         }),
     long_description: Joi.string()
         .required()
-        .max(6000)
+        .max(30000)
+        .custom((value, helpers) => {
+            const plainText = String(value || '')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/&nbsp;/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (plainText.length > 7000) {
+                return helpers.error('string.plainMax');
+            }
+            return value;
+        })
         .messages({
             'string.base': 'Long description must be a valid string.',
-            'string.max': 'Long description should not exceed 6000 characters.',
+            'string.max': 'Main body HTML content is too large.',
+            'string.plainMax': 'Main body should not exceed 7000 characters.',
             'any.required': 'Long description is required.',
         }),
 }).unknown(true); // Allow additional fields not explicitly defined

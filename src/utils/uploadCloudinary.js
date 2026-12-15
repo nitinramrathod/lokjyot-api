@@ -41,6 +41,16 @@ const uploadCoudinary = async (part) => {
   });
 
   try {
+    if (
+      !process.env.CLOUDINARY_CLOUD_NAME ||
+      !process.env.CLOUDINARY_API_KEY ||
+      !process.env.CLOUDINARY_API_SECRET
+    ) {
+      throw new Error(
+        'Cloudinary credentials (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) are not configured in backend environment variables.'
+      );
+    }
+
     const isVideo = part.mimetype && part.mimetype.startsWith('video/');
     const result = await cloudinary.uploader.upload(filePath, {
       folder: 'lokjyot_news_images',
@@ -52,7 +62,7 @@ const uploadCoudinary = async (part) => {
   } catch (err) {
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     console.error('Cloudinary upload failed:', err);
-    throw new Error('Upload failed');
+    throw new Error(`Upload failed: ${err?.message || 'Cloudinary error'}`);
   }
 };
 

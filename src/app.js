@@ -68,7 +68,7 @@ function buildApp(opts = {}) {
 
   fastify.register(fastifyMultipart, {
     limits: {
-      fileSize: 2 * 1024 * 1024,
+      fileSize: 5 * 1024 * 1024,
       files: 1,
       headerPairs: 2000,
       parts: 1000,
