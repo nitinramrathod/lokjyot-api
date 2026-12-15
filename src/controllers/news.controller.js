@@ -31,13 +31,23 @@ const resolveNewsByIdOrSlug = async (idOrSlug, populate = []) => {
   let doc = await q;
 
   if (!doc) {
-    // Fallback for legacy records without persisted slug
-    const legacy = await News.find({
-      $or: [{ slug: { $exists: false } }, { slug: '' }, { slug: null }],
-    }).select('_id name');
-    const matched = legacy.find((item) => transliterateSlug(item.name) === normalizedSlug);
+    // Fallback for legacy records without persisted slug, truncated slugs, or stale slugs
+    const candidates = await News.find({})
+      .select('_id name slug')
+      .lean();
+    const matched = candidates.find(
+      (item) =>
+        transliterateSlug(item.name) === normalizedSlug ||
+        (item.slug &&
+          normalizedSlug.length >= 20 &&
+          (item.slug.startsWith(normalizedSlug) || normalizedSlug.startsWith(item.slug)))
+    );
     if (matched) {
-      await matched.save().catch(() => {});
+      if (!matched.slug) {
+        await News.updateOne({ _id: matched._id }, { $set: { slug: normalizedSlug } }).catch(
+          () => {}
+        );
+      }
       let q2 = News.findById(matched._id);
       if (populate.length) q2 = q2.populate(populate);
       doc = await q2;
