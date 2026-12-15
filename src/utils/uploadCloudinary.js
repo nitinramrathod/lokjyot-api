@@ -1,41 +1,59 @@
-const  cloudinary  = require("./cloudinaryConfig");
+const cloudinary = require('./cloudinaryConfig');
 const fs = require('fs');
 const path = require('path');
 
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+]);
 
-const uploadCoudinary = async(part)=>{
-    console.log('in uploadCoudinary', part);
-    const tempDir = path.join(__dirname, "tmp");
+const uploadCoudinary = async (part) => {
+  if (part.mimetype && !ALLOWED_MIME_TYPES.has(part.mimetype.toLowerCase())) {
+    const err = new Error(
+      `Unsupported file type (${part.mimetype}). Allowed: JPEG, PNG, WebP, GIF, MP4, WebM.`
+    );
+    err.statusCode = 400;
+    throw err;
+  }
 
-    // Ensure tmp directory exists
-    if (!fs.existsSync(tempDir)) {
-        fs.mkdirSync(tempDir);
-    }
+  const tempDir = path.join(__dirname, 'tmp');
+  if (!fs.existsSync(tempDir)) {
+    fs.mkdirSync(tempDir, { recursive: true });
+  }
 
-    const safeName = `${Date.now()}-${(part.filename || 'upload.jpg').replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-    const filePath = path.join(tempDir, safeName);
+  const safeName = `${Date.now()}-${(part.filename || 'upload.jpg').replace(
+    /[^a-zA-Z0-9._-]/g,
+    '_'
+  )}`;
+  const filePath = path.join(tempDir, safeName);
 
-    // Write the file stream to the tmp directory
-    await new Promise((resolve, reject) => {
-        const writeStream = fs.createWriteStream(filePath);
-        part.file.pipe(writeStream);
-        part.file.on("error", reject);
-        writeStream.on("finish", resolve);
-        writeStream.on("error", reject);
+  await new Promise((resolve, reject) => {
+    const writeStream = fs.createWriteStream(filePath);
+    part.file.pipe(writeStream);
+    part.file.on('error', reject);
+    writeStream.on('finish', resolve);
+    writeStream.on('error', reject);
+  });
+
+  try {
+    const isVideo = part.mimetype && part.mimetype.startsWith('video/');
+    const result = await cloudinary.uploader.upload(filePath, {
+      folder: 'lokjyot_news_images',
+      resource_type: isVideo ? 'video' : 'image',
     });
 
-    try {
-        const result = await cloudinary.uploader.upload(filePath, {
-            folder: "lokjyot_news_images",
-        });
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    return result.secure_url;
+  } catch (err) {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    console.error('Cloudinary upload failed:', err);
+    throw new Error('Upload failed');
+  }
+};
 
-        fs.unlinkSync(filePath); // Delete temp file
-        return result.secure_url;
-    } catch (err) {
-        console.error("Cloudinary upload failed:", err);
-        throw new Error("Upload failed");
-    }
-  
-}
-
-module.exports = uploadCoudinary
+module.exports = uploadCoudinary;

@@ -187,4 +187,57 @@ describe('Lokjyot API - Security, RBAC & Core Services', () => {
     assert.match(html, /Facebook/);
     assert.match(html, /privacy-policy/);
   });
+
+  it('Citizen submission validates mobile number & consent and rejects unauthenticated admin access', async () => {
+    const badSubmit = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen',
+      headers: { 'Content-Type': 'application/json' },
+      payload: {
+        submissionType: 'citizen_story',
+        fullName: 'Test Citizen',
+        mobile: '123',
+        taluka: 'Jalna',
+        consentAccepted: false,
+      },
+    });
+    assert.equal(badSubmit.statusCode, 400);
+
+    const unauthCitizen = await app.inject({
+      method: 'GET',
+      url: '/api/v1/citizen/admin',
+    });
+    assert.equal(unauthCitizen.statusCode, 401);
+
+    const readerCitizen = await app.inject({
+      method: 'GET',
+      url: '/api/v1/citizen/admin',
+      headers: { Authorization: `Bearer ${readerToken}` },
+    });
+    assert.equal(readerCitizen.statusCode, 403);
+  });
+
+  it('Corrections & Activity Logs admin endpoints reject unauthenticated and reader access', async () => {
+    const badCorrection = await app.inject({
+      method: 'POST',
+      url: '/api/v1/corrections',
+      headers: { 'Content-Type': 'application/json' },
+      payload: { description: 'short' },
+    });
+    assert.equal(badCorrection.statusCode, 422);
+
+    const readerCorrections = await app.inject({
+      method: 'GET',
+      url: '/api/v1/corrections/admin',
+      headers: { Authorization: `Bearer ${readerToken}` },
+    });
+    assert.equal(readerCorrections.statusCode, 403);
+
+    const readerLogs = await app.inject({
+      method: 'GET',
+      url: '/api/v1/activity-logs',
+      headers: { Authorization: `Bearer ${readerToken}` },
+    });
+    assert.equal(readerLogs.statusCode, 403);
+  });
 });

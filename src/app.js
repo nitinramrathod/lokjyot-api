@@ -25,6 +25,9 @@ const faqRoute = require('./routes/faq.route');
 const locationRoute = require('./routes/location.route');
 const pushRoute = require('./routes/push.route');
 const newsletterRoute = require('./routes/newsletter.route');
+const correctionRoute = require('./routes/correction.route');
+const activityLogRoute = require('./routes/activityLog.route');
+const citizenRoute = require('./routes/citizen.route');
 
 function buildApp(opts = {}) {
   const fastify = Fastify({ logger: opts.logger ?? true });
@@ -129,6 +132,8 @@ function buildApp(opts = {}) {
   fastify.register(locationRoute, { prefix: '/api/v1/locations' });
   fastify.register(pushRoute, { prefix: '/api/v1/push' });
   fastify.register(newsletterRoute, { prefix: '/api/v1/newsletter' });
+  fastify.register(correctionRoute, { prefix: '/api/v1/corrections' });
+  fastify.register(citizenRoute, { prefix: '/api/v1/citizen' });
 
   // Auth & Reader Routes
   fastify.register(loginRoute, { prefix: '/api/v1/login' });
@@ -145,6 +150,7 @@ function buildApp(opts = {}) {
   fastify.register(gitlabRoute, { prefix: '/api/v1/gitlab' });
   fastify.register(dashboardRoute, { prefix: '/api/v1/dashboard' });
   fastify.register(adminNewsRoute, { prefix: '/api/v1/admin/news' });
+  fastify.register(activityLogRoute, { prefix: '/api/v1/activity-logs' });
 
   return fastify;
 }

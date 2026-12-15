@@ -68,6 +68,42 @@ const NewsSchema = new mongoose.Schema(
       enum: ['news', 'article'],
       index: true,
     },
+    contentLabel: {
+      type: String,
+      enum: ['news', 'opinion', 'sponsored', 'press_release', 'fact_check'],
+      default: 'news',
+    },
+    photoCredit: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    sourceInfo: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    taluka: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+    village: {
+      type: String,
+      trim: true,
+    },
+    scheduledAt: {
+      type: Date,
+      index: true,
+    },
+    seoTitle: {
+      type: String,
+      trim: true,
+    },
+    seoDescription: {
+      type: String,
+      trim: true,
+    },
     isBreaking: {
       type: Boolean,
       default: false,

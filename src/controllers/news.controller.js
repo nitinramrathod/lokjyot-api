@@ -10,6 +10,7 @@ const {
 } = require('../services/push.service');
 const { normalizeRole } = require('../middleware/rbac.middleware');
 const { transliterateSlug } = require('../utils/helper/slugify');
+const { logActivity } = require('../utils/helper/activityLogger');
 
 const buildIdOrSlugQuery = (idOrSlug) => {
   if (mongoose.Types.ObjectId.isValid(idOrSlug)) {
@@ -87,6 +88,7 @@ const getAll = async (request, reply) => {
       state,
       district,
       subDistrict,
+      taluka,
       publisher,
       author_name,
       start_date,
@@ -94,15 +96,29 @@ const getAll = async (request, reply) => {
       isBreaking,
       isFeatured,
       placement,
+      minLikes,
       sort,
       page = 1,
       limit = 50,
     } = request.query;
 
-    const query = { status: 'active' };
+    const query = {
+      status: 'active',
+      $and: [
+        { $or: [{ scheduledAt: null }, { scheduledAt: { $lte: new Date() } }] },
+      ],
+    };
 
     if (type) query.type = type;
     if (placement) query.placements = placement;
+    if (taluka) {
+      query.$and.push({
+        $or: [
+          { taluka: { $regex: taluka, $options: 'i' } },
+          { location: { $regex: taluka, $options: 'i' } },
+        ],
+      });
+    }
     if (category && mongoose.Types.ObjectId.isValid(category)) {
       query.category = category;
     }
@@ -130,10 +146,12 @@ const getAll = async (request, reply) => {
     }
 
     if (name) {
-      query.$or = [
-        { name: { $regex: name, $options: 'i' } },
-        { short_description: { $regex: name, $options: 'i' } },
-      ];
+      query.$and.push({
+        $or: [
+          { name: { $regex: name, $options: 'i' } },
+          { short_description: { $regex: name, $options: 'i' } },
+        ],
+      });
     }
 
     if (location) {
@@ -154,12 +172,18 @@ const getAll = async (request, reply) => {
       if (end_date) query.publish_date.$lte = new Date(end_date);
     }
 
+    if (minLikes !== undefined && !Number.isNaN(Number(minLikes))) {
+      query.likesCount = { $gte: Math.max(0, Number(minLikes)) };
+    }
+
     const pageNum = Math.max(1, Number(page) || 1);
     const limitNum = Math.min(100, Math.max(1, Number(limit) || 50));
     const skip = (pageNum - 1) * limitNum;
 
     const sortObj =
-      sort === 'popular'
+      sort === 'most_liked'
+        ? { likesCount: -1, views: -1, publish_date: -1, createdAt: -1 }
+        : sort === 'popular'
         ? { views: -1, publish_date: -1, createdAt: -1 }
         : { publish_date: -1, createdAt: -1 };
 
@@ -240,10 +264,12 @@ const adminGetAll = async (request, reply) => {
     }
 
     if (name) {
-      query.$or = [
-        { name: { $regex: name, $options: 'i' } },
-        { short_description: { $regex: name, $options: 'i' } },
-      ];
+      query.$and.push({
+        $or: [
+          { name: { $regex: name, $options: 'i' } },
+          { short_description: { $regex: name, $options: 'i' } },
+        ],
+      });
     }
 
     if (location) query.location = { $regex: location, $options: 'i' };
@@ -405,6 +431,22 @@ const create = async (request, reply) => {
       long_description: fields.long_description,
       publish_date: fields.publish_date,
       author_name: fields.author_name,
+      contentLabel: fields.contentLabel || 'news',
+      photoCredit: fields.photoCredit || '',
+      sourceInfo: fields.sourceInfo || '',
+      taluka: fields.taluka || '',
+      village: fields.village || '',
+      scheduledAt: fields.scheduledAt ? new Date(fields.scheduledAt) : null,
+      seoTitle: fields.seoTitle || '',
+      seoDescription: fields.seoDescription || '',
+    });
+
+    await logActivity({
+      user: request.user,
+      action: 'create',
+      entityType: 'news',
+      entityId: news._id,
+      summary: `Created ${news.type}: ${news.name}`,
     });
 
     return reply.status(201).send({
@@ -489,6 +531,14 @@ const update = async (request, reply) => {
       runValidators: true,
     }).populate(POPULATE_FIELDS);
 
+    await logActivity({
+      user: request.user,
+      action: 'update',
+      entityType: 'news',
+      entityId: updatedNews?._id,
+      summary: `Updated ${updatedNews?.type || 'news'}: ${updatedNews?.name || id}`,
+    });
+
     return reply.status(200).send({
       data: updatedNews,
       message: 'News updated successfully.',
@@ -513,6 +563,14 @@ const destroy = async (request, reply) => {
     if (!news) {
       return reply.status(404).send({ message: 'News not found' });
     }
+
+    await logActivity({
+      user: request.user,
+      action: 'delete',
+      entityType: 'news',
+      entityId: news._id,
+      summary: `Deleted ${news.type}: ${news.name}`,
+    });
 
     return reply.status(200).send({ message: 'Record deleted successfully.' });
   } catch (error) {
@@ -557,6 +615,14 @@ const changeStatus = async (request, reply) => {
     if (!updatedNews) {
       return reply.status(404).send({ message: 'News not found' });
     }
+
+    await logActivity({
+      user: request.user,
+      action: status === 'active' ? 'approve' : status === 'rejected' ? 'reject' : 'status_change',
+      entityType: 'news',
+      entityId: updatedNews._id,
+      summary: `Status changed to ${status} for ${updatedNews.name}`,
+    });
 
     // Trigger personalized push notifications when article is approved/published
     if (status === 'active') {
