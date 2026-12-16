@@ -10,6 +10,7 @@ const fastifyMultipart = require('@fastify/multipart');
 
 const newsRoute = require('./routes/news.route');
 const adminNewsRoute = require('./routes/dashboard/news.route');
+const adminAiRoute = require('./routes/admin/ai.route');
 const userRoute = require('./routes/user.route');
 const submissionRoute = require('./routes/submission.route');
 const tagRoute = require('./routes/tag.route');
@@ -152,6 +153,7 @@ function buildApp(opts = {}) {
   fastify.register(gitlabRoute, { prefix: '/api/v1/gitlab' });
   fastify.register(dashboardRoute, { prefix: '/api/v1/dashboard' });
   fastify.register(adminNewsRoute, { prefix: '/api/v1/admin/news' });
+  fastify.register(adminAiRoute, { prefix: '/api/v1/admin/ai' });
   fastify.register(activityLogRoute, { prefix: '/api/v1/activity-logs' });
 
   return fastify;

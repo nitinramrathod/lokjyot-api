@@ -83,6 +83,24 @@ const NewsSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    researchNotes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    sourceUrls: [
+      {
+        title: { type: String, trim: true, default: '' },
+        url: { type: String, trim: true, default: '' },
+        publisher: { type: String, trim: true, default: '' },
+        publishedAt: { type: String, trim: true, default: '' },
+      },
+    ],
+    isAiGenerated: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     taluka: {
       type: String,
       trim: true,
