@@ -11,6 +11,7 @@ const { normalizeRole } = require('../middleware/rbac.middleware');
 const getStats = async (req, res) => {
   try {
     const role = normalizeRole(req.user?.role);
+    const isAdmin = role === 'admin';
     const isWriter = role === 'writer';
     const userId = req.user?.userId ? new mongoose.Types.ObjectId(req.user.userId) : null;
     const ownerFilter = isWriter && userId ? { publisher: userId } : {};
@@ -40,8 +41,8 @@ const getStats = async (req, res) => {
       mostSavedAgg,
     ] = await Promise.all([
       Category.countDocuments(),
-      isWriter ? Promise.resolve(0) : User.countDocuments(),
-      isWriter ? Promise.resolve(0) : Submission.countDocuments(),
+      isAdmin ? User.countDocuments() : Promise.resolve(0),
+      isAdmin ? Submission.countDocuments() : Promise.resolve(0),
       Tag.countDocuments(),
       News.countDocuments({ ...ownerFilter, type: 'article' }),
       News.countDocuments({ ...ownerFilter, type: 'news' }),
@@ -49,7 +50,7 @@ const getStats = async (req, res) => {
       News.countDocuments({ ...ownerFilter, status: 'pending' }),
       News.countDocuments({ ...ownerFilter, status: 'active', isBreaking: true }),
       Bookmark.countDocuments(bookmarkMatch),
-      isWriter ? Promise.resolve(0) : PushSubscription.countDocuments({ isActive: true }),
+      isAdmin ? PushSubscription.countDocuments({ isActive: true }) : Promise.resolve(0),
       News.find({ ...ownerFilter, status: 'active' })
         .select('name slug type views likesCount publish_date category isBreaking')
         .populate('category', 'name')

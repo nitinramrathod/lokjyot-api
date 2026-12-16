@@ -13,14 +13,14 @@ async function pushRoutes(fastify) {
   fastify.post(
     '/admin/send',
     {
-      preHandler: [fastify.authenticate, requireRoles('admin', 'editor')],
+      preHandler: [fastify.authenticate, requireRoles('admin')],
       config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
     },
     pushController.sendAdminNotification
   );
   fastify.get(
     '/admin/logs',
-    { preHandler: [fastify.authenticate, requireRoles('admin', 'editor')] },
+    { preHandler: [fastify.authenticate, requireRoles('admin')] },
     pushController.getAdminLogs
   );
 }

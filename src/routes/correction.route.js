@@ -8,9 +8,9 @@ async function correctionRoutes(fastify) {
     correctionController.create
   );
 
-  const editorial = [fastify.authenticate, requireRoles('admin', 'editor')];
-  fastify.get('/admin', { preHandler: editorial }, correctionController.getAllAdmin);
-  fastify.patch('/admin/:id', { preHandler: editorial }, correctionController.updateStatus);
+  const adminOnly = [fastify.authenticate, requireRoles('admin')];
+  fastify.get('/admin', { preHandler: adminOnly }, correctionController.getAllAdmin);
+  fastify.patch('/admin/:id', { preHandler: adminOnly }, correctionController.updateStatus);
 }
 
 module.exports = correctionRoutes;

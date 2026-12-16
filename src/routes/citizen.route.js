@@ -8,9 +8,9 @@ async function citizenRoutes(fastify) {
     citizenController.createSubmission
   );
 
-  const editorial = [fastify.authenticate, requireRoles('admin', 'editor')];
-  fastify.get('/admin', { preHandler: editorial }, citizenController.getAllAdmin);
-  fastify.patch('/admin/:id', { preHandler: editorial }, citizenController.updateStatusAdmin);
+  const adminOnly = [fastify.authenticate, requireRoles('admin')];
+  fastify.get('/admin', { preHandler: adminOnly }, citizenController.getAllAdmin);
+  fastify.patch('/admin/:id', { preHandler: adminOnly }, citizenController.updateStatusAdmin);
 }
 
 module.exports = citizenRoutes;
