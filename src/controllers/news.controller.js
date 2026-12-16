@@ -60,7 +60,7 @@ const resolveNewsByIdOrSlug = async (idOrSlug, populate = []) => {
 const POPULATE_FIELDS = [
   { path: 'category', select: 'name' },
   { path: 'tags', select: 'name' },
-  { path: 'publisher', select: 'name image role' },
+  { path: 'publisher', select: 'name image role bio' },
   { path: 'state', select: 'name code' },
   { path: 'district', select: 'name' },
   { path: 'subDistrict', select: 'name' },
