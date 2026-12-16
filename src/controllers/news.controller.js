@@ -10,6 +10,7 @@ const {
 const { normalizeRole } = require('../middleware/rbac.middleware');
 const { transliterateSlug } = require('../utils/helper/slugify');
 const { logActivity } = require('../utils/helper/activityLogger');
+const { notifyRoles, notifyUser } = require('../services/inAppNotification.service');
 
 const buildIdOrSlugQuery = (idOrSlug) => {
   if (mongoose.Types.ObjectId.isValid(idOrSlug)) {
@@ -335,6 +336,19 @@ const getSingle = async (request, reply) => {
       return reply.status(404).send({ message: 'News not found' });
     }
 
+    const isScheduledFuture = news.scheduledAt && new Date(news.scheduledAt) > new Date();
+    if (news.status !== 'active' || isScheduledFuture) {
+      const reqRole = normalizeRole(request.user?.role);
+      const isEditorial = ['admin', 'editor'].includes(reqRole);
+      const isOwningWriter =
+        reqRole === 'writer' &&
+        String(news.publisher?._id || news.publisher) === String(request.user?.userId);
+
+      if (!isEditorial && !isOwningWriter) {
+        return reply.status(404).send({ message: 'News not found' });
+      }
+    }
+
     return reply.status(200).send({
       message: 'News fetched successfully',
       data: news,
@@ -457,6 +471,18 @@ const create = async (request, reply) => {
       entityId: news._id,
       summary: `Created ${news.type}: ${news.name}`,
     });
+
+    if (finalStatus === 'pending') {
+      const writerName = request.user?.name || fields.author_name || 'Writer';
+      await notifyRoles(['admin', 'editor'], {
+        type: 'writer_submission',
+        title: `New Pending ${news.type === 'article' ? 'Article' : 'News'}`,
+        message: `${writerName} submitted "${news.name}" for editorial approval.`,
+        link: `/dashboard/${news.type === 'article' ? 'articles' : 'news'}`,
+        actorName: writerName,
+        metadata: { newsId: news._id, type: news.type },
+      });
+    }
 
     if (news.status === 'active') {
       try {
@@ -649,9 +675,41 @@ const changeStatus = async (request, reply) => {
       summary: `Status changed to ${status} for ${updatedNews.name}`,
     });
 
-    // Trigger personalized push notifications when article is approved/published
+    // Trigger personalized push notifications & writer in-app approval notification
     if (status === 'active') {
       await notifySubscribersForPublishedNews(updatedNews, request.user?.userId, request.log);
+    }
+
+    if (
+      updatedNews.publisher &&
+      String(updatedNews.publisher) !== String(request.user?.userId) &&
+      (status === 'active' || status === 'rejected')
+    ) {
+      const approverName = request.user?.name || request.user?.email || 'Editorial Desk';
+      const approvedAt = new Date().toLocaleString('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kolkata',
+      });
+      await notifyUser(updatedNews.publisher, {
+        type: status === 'active' ? 'article_approved' : 'article_rejected',
+        title:
+          status === 'active'
+            ? `Your ${updatedNews.type === 'article' ? 'article' : 'news'} was approved!`
+            : `Your ${updatedNews.type === 'article' ? 'article' : 'news'} needs revision`,
+        message:
+          status === 'active'
+            ? `"${updatedNews.name}" was approved by ${approverName} on ${approvedAt}.`
+            : `"${updatedNews.name}" was marked ${status} by ${approverName} on ${approvedAt}.`,
+        link: `/dashboard/${updatedNews.type === 'article' ? 'articles' : 'news'}`,
+        actorName: approverName,
+        metadata: {
+          newsId: updatedNews._id,
+          approvedBy: approverName,
+          approvedAt,
+          status,
+        },
+      });
     }
 
     return reply.status(200).send({

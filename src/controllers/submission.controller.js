@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const bodyParser = require('../utils/helper/bodyParser');
 const { validateNews } = require('../schema-validation/news.validation');
 const { validateSubmission } = require('../schema-validation/submission.validation');
+const { notifyRoles } = require('../services/inAppNotification.service');
 
 const getAll = async (request, reply) => {
     try {
@@ -110,6 +111,15 @@ const create = async (request, reply) => {
             email,
             title,
             message
+        });
+
+        await notifyRoles(['admin', 'editor'], {
+            type: 'citizen_submission',
+            title: 'New Reader Submission',
+            message: `${name || 'Reader'} submitted "${title || 'Enquiry'}".`,
+            link: '/dashboard/submissions',
+            actorName: name || 'Reader',
+            metadata: { submissionId: submission._id },
         });
 
         reply.status(201).send({

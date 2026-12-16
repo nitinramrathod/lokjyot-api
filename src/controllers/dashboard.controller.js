@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Category = require('../models/category.model');
 const User = require('../models/user.model');
 const Submission = require('../models/submission.model');
@@ -5,9 +6,23 @@ const News = require('../models/news.model');
 const Tag = require('../models/tag.model');
 const Bookmark = require('../models/bookmark.model');
 const PushSubscription = require('../models/pushSubscription.model');
+const { normalizeRole } = require('../middleware/rbac.middleware');
 
 const getStats = async (req, res) => {
   try {
+    const role = normalizeRole(req.user?.role);
+    const isWriter = role === 'writer';
+    const userId = req.user?.userId ? new mongoose.Types.ObjectId(req.user.userId) : null;
+    const ownerFilter = isWriter && userId ? { publisher: userId } : {};
+
+    let writerNewsIds = null;
+    if (isWriter && userId) {
+      const writerDocs = await News.find({ publisher: userId }).select('_id').lean();
+      writerNewsIds = writerDocs.map((d) => d._id);
+    }
+
+    const bookmarkMatch = writerNewsIds ? { news: { $in: writerNewsIds } } : {};
+
     const [
       categoryCount,
       userCount,
@@ -21,26 +36,34 @@ const getStats = async (req, res) => {
       totalBookmarks,
       totalPushSubscribers,
       mostReadNews,
+      mostLikedNews,
       mostSavedAgg,
     ] = await Promise.all([
       Category.countDocuments(),
-      User.countDocuments(),
-      Submission.countDocuments(),
+      isWriter ? Promise.resolve(0) : User.countDocuments(),
+      isWriter ? Promise.resolve(0) : Submission.countDocuments(),
       Tag.countDocuments(),
-      News.countDocuments({ type: 'article' }),
-      News.countDocuments({ type: 'news' }),
-      News.countDocuments({ status: 'active' }),
-      News.countDocuments({ status: 'pending' }),
-      News.countDocuments({ status: 'active', isBreaking: true }),
-      Bookmark.countDocuments(),
-      PushSubscription.countDocuments({ isActive: true }),
-      News.find({ status: 'active' })
-        .select('name slug type views publish_date category isBreaking')
+      News.countDocuments({ ...ownerFilter, type: 'article' }),
+      News.countDocuments({ ...ownerFilter, type: 'news' }),
+      News.countDocuments({ ...ownerFilter, status: 'active' }),
+      News.countDocuments({ ...ownerFilter, status: 'pending' }),
+      News.countDocuments({ ...ownerFilter, status: 'active', isBreaking: true }),
+      Bookmark.countDocuments(bookmarkMatch),
+      isWriter ? Promise.resolve(0) : PushSubscription.countDocuments({ isActive: true }),
+      News.find({ ...ownerFilter, status: 'active' })
+        .select('name slug type views likesCount publish_date category isBreaking')
         .populate('category', 'name')
         .sort({ views: -1, publish_date: -1 })
         .limit(5)
         .lean(),
+      News.find({ ...ownerFilter, status: 'active', likesCount: { $gt: 0 } })
+        .select('name slug type views likesCount publish_date category isBreaking')
+        .populate('category', 'name')
+        .sort({ likesCount: -1, views: -1, publish_date: -1 })
+        .limit(5)
+        .lean(),
       Bookmark.aggregate([
+        ...(writerNewsIds ? [{ $match: { news: { $in: writerNewsIds } } }] : []),
         { $group: { _id: '$news', saveCount: { $sum: 1 } } },
         { $sort: { saveCount: -1 } },
         { $limit: 5 },
@@ -50,8 +73,8 @@ const getStats = async (req, res) => {
     let mostSavedNews = [];
     if (mostSavedAgg.length > 0) {
       const savedIds = mostSavedAgg.map((item) => item._id);
-      const savedDocs = await News.find({ _id: { $in: savedIds } })
-        .select('name slug type views publish_date category')
+      const savedDocs = await News.find({ _id: { $in: savedIds }, ...ownerFilter })
+        .select('name slug type views likesCount publish_date category')
         .populate('category', 'name')
         .lean();
       const docMap = new Map(savedDocs.map((d) => [String(d._id), d]));
@@ -79,6 +102,7 @@ const getStats = async (req, res) => {
         totalBookmarks,
         totalPushSubscribers,
         mostReadNews,
+        mostLikedNews,
         mostSavedNews,
       },
     });

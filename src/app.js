@@ -28,6 +28,7 @@ const newsletterRoute = require('./routes/newsletter.route');
 const correctionRoute = require('./routes/correction.route');
 const activityLogRoute = require('./routes/activityLog.route');
 const citizenRoute = require('./routes/citizen.route');
+const inAppNotificationRoute = require('./routes/inAppNotification.route');
 
 function buildApp(opts = {}) {
   const fastify = Fastify({ logger: opts.logger ?? true });
@@ -141,6 +142,7 @@ function buildApp(opts = {}) {
   fastify.register(readerRoute, { prefix: '/api/v1/reader' });
   fastify.register(bookmarkRoute, { prefix: '/api/v1/bookmarks' });
   fastify.register(likeRoute, { prefix: '/api/v1/likes' });
+  fastify.register(inAppNotificationRoute, { prefix: '/api/v1/in-app-notifications' });
 
   // Staff / Admin Routes
   fastify.register(userRoute, { prefix: '/api/v1/user' });

@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const CitizenSubmission = require('../models/citizenSubmission.model');
 const parseRequestBody = require('../utils/helper/parseRequestBody');
 const { logActivity } = require('../utils/helper/activityLogger');
+const { notifyRoles } = require('../services/inAppNotification.service');
 
 const VALID_TYPES = ['reporter_application', 'citizen_story', 'public_issue'];
 const VALID_STATUSES = ['pending', 'approved', 'rejected'];
@@ -124,6 +125,15 @@ const createSubmission = async (request, reply) => {
       sourceInfo: String(fields.sourceInfo || '').trim(),
       mediaUrls: uploadedMedia,
       consentAccepted: true,
+    });
+
+    await notifyRoles(['admin', 'editor'], {
+      type: 'citizen_submission',
+      title: `New ${submissionType.replace(/_/g, ' ')}`,
+      message: `${fullName} submitted a ${submissionType.replace(/_/g, ' ')} (${referenceNumber}) from ${taluka}.`,
+      link: '/dashboard/citizen',
+      actorName: fullName,
+      metadata: { submissionId: doc._id, submissionType, referenceNumber },
     });
 
     return reply.status(201).send({
