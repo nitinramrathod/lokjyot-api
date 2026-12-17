@@ -233,16 +233,27 @@ function stripHtmlToPlainText(html = '') {
     .trim();
 }
 
+function getLanguageInstruction(language = 'Marathi') {
+  if (language === 'English') {
+    return 'Write all generated output strictly in clear, natural English.';
+  }
+  if (language === 'Marathi + English') {
+    return 'Write primarily in natural Marathi (Devanagari script) with helpful English terms/subheadings where appropriate.';
+  }
+  return 'Write all headlines, summaries, bodies, and output content strictly in natural, fluent Marathi (Devanagari script).';
+}
+
 /**
  * Step 4: Research real, verifiable news/information using Gemini + Google Search grounding.
  */
-async function researchTopic({ description, contentType = 'news', count = 5 }) {
+async function researchTopic({ description, contentType = 'news', count = 5, language = 'Marathi' }) {
   const ai = createClient();
   const { model } = getGeminiConfig();
   const todayStr = new Date().toISOString().split('T')[0];
 
   const prompt = `You are a senior news researcher for "Jalna Lokjyot", a credible regional and national news portal based in Jalna, Maharashtra, India.
 Today's date is ${todayStr}.
+Output Language Preference: ${language} (${getLanguageInstruction(language)})
 
 Administrator's request (${contentType}, target count: ${count}):
 "${description}"
@@ -311,6 +322,7 @@ Return ONLY valid JSON with this exact structure:
 async function generateSingleNewsOrArticle({
   contentType,
   description,
+  language = 'Marathi',
   finding,
   groundingSources,
   existingCategories,
@@ -340,6 +352,7 @@ Sources: ${JSON.stringify(finding.sources || [])}`
   const prompt = `You are a Senior Human Journalist and SEO Editor at "Jalna Lokjyot" (Maharashtra, India).
 Today's date is ${todayStr}.
 Write ONE original, publication-ready ${contentType === 'article' ? 'in-depth Feature Article' : 'News Report'} based on verified facts.
+LANGUAGE REQUIREMENT: ${getLanguageInstruction(language)}
 
 Administrator Request: "${description}"
 ${findingContext}
@@ -459,6 +472,7 @@ Return ONLY valid JSON with this exact schema:
 async function generateTaxonomyOrFaqs({
   contentType,
   description,
+  language = 'Marathi',
   count,
   existingRecords = [],
   researchContext = null,
@@ -516,6 +530,7 @@ Return ONLY valid JSON:
   }
 
   const prompt = `You are a Senior Content Strategist & SEO Specialist for "Jalna Lokjyot" (Maharashtra, India).
+LANGUAGE REQUIREMENT: ${getLanguageInstruction(language)}
 Administrator Request: "${description}"
 ${researchContext?.researchSummary ? `Research Context: ${researchContext.researchSummary}` : ''}
 
@@ -559,6 +574,7 @@ async function generateContentItems({
   contentType,
   description,
   count,
+  language = 'Marathi',
   researchContext = null,
   existingCategories = [],
   existingTags = [],
@@ -595,6 +611,7 @@ async function generateContentItems({
           const generated = await generateSingleNewsOrArticle({
             contentType,
             description,
+            language,
             finding,
             groundingSources,
             existingCategories,
@@ -631,6 +648,7 @@ async function generateContentItems({
   const items = await generateTaxonomyOrFaqs({
     contentType,
     description,
+    language,
     count: safeCount,
     existingRecords: existingNames,
     researchContext,

@@ -31,6 +31,7 @@ const requestSchema = Joi.object({
     .required(),
   description: Joi.string().trim().min(5).max(2000).required(),
   count: Joi.number().integer().min(1).max(50).required(),
+  language: Joi.string().valid('Marathi', 'English', 'Marathi + English').default('Marathi'),
   researchContext: Joi.object().unknown(true).allow(null).optional(),
 }).unknown(true);
 
@@ -65,6 +66,7 @@ const research = async (request, reply) => {
       description: value.description,
       contentType: value.contentType,
       count: value.count,
+      language: value.language,
     });
 
     return reply.status(200).send({
@@ -106,6 +108,7 @@ const generate = async (request, reply) => {
       contentType: value.contentType,
       description: value.description,
       count: value.count,
+      language: value.language,
       researchContext: value.researchContext || null,
       existingCategories,
       existingTags,

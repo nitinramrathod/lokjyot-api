@@ -531,6 +531,28 @@ const update = async (request, reply) => {
     if (fields.placements !== undefined) {
       fields.placements = parseArrayField(fields.placements);
     }
+    if (fields.sourceUrls !== undefined) {
+      if (typeof fields.sourceUrls === 'string') {
+        const trimmed = fields.sourceUrls.trim();
+        if (trimmed.startsWith('[')) {
+          try {
+            const parsed = JSON.parse(trimmed);
+            fields.sourceUrls = Array.isArray(parsed) ? parsed : undefined;
+          } catch {
+            delete fields.sourceUrls;
+          }
+        } else {
+          delete fields.sourceUrls;
+        }
+      } else if (!Array.isArray(fields.sourceUrls)) {
+        delete fields.sourceUrls;
+      }
+    }
+    if (Array.isArray(fields.relatedArticles)) {
+      fields.relatedArticles = fields.relatedArticles.filter((rid) =>
+        mongoose.Types.ObjectId.isValid(rid)
+      );
+    }
 
     const validationResponse = await validateNews(fields, reply);
     if (validationResponse) return;
