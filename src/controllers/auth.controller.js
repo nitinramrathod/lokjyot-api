@@ -67,7 +67,18 @@ const login = async (request, reply) => {
       (await User.findOne({ email })) ||
       (await User.findOne({ email: { $regex: new RegExp(`^${escapeRegex(rawEmail)}$`, 'i') } }));
 
-    if (!user || !user.password || !(await user.comparePassword(fields.password))) {
+    if (!user) {
+      return reply.status(401).send({ message: 'Invalid email or password.' });
+    }
+
+    if (!user.password && user.authProvider === 'google') {
+      return reply.status(400).send({
+        message:
+          'This account was created with Google Sign-In. Please use "Continue with Google" or reset your password via Forgot Password.',
+      });
+    }
+
+    if (!user.password || !(await user.comparePassword(fields.password))) {
       return reply.status(401).send({ message: 'Invalid email or password.' });
     }
 

@@ -10,6 +10,7 @@ const CONTENT_LIMITS = {
 };
 
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'];
 const DEFAULT_TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 90000;
 
 function getGeminiConfig() {
@@ -72,7 +73,17 @@ function normalizeGeminiError(error) {
     return err;
   }
   if (status === 429 || lower.includes('resource_exhausted') || lower.includes('quota')) {
-    const err = new Error('Gemini API rate limit or quota reached. Please wait a moment and try again.');
+    console.error('[Gemini 429/Quota]', msg);
+    if (lower.includes('limit: 0')) {
+      const err = new Error(
+        'Gemini API quota is 0 for the selected model/feature on this key. Enable Pay-as-you-go billing in Google AI Studio or check GEMINI_MODEL.'
+      );
+      err.statusCode = 429;
+      return err;
+    }
+    const err = new Error(
+      'Gemini API rate limit or quota reached. Please wait a moment and try again.'
+    );
     err.statusCode = 429;
     return err;
   }
@@ -103,6 +114,54 @@ async function callGeminiWithRetry(fn, maxRetries = 2) {
     }
   }
   throw normalizeGeminiError(lastErr);
+}
+
+async function callGeminiWithFallback(buildRequestFn) {
+  const { model } = getGeminiConfig();
+  const modelsToTry = [model, ...FALLBACK_MODELS.filter((m) => m !== model)];
+  let lastErr;
+
+  for (const m of modelsToTry) {
+    try {
+      return await callGeminiWithRetry(() => buildRequestFn(m));
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err?.message || '').toLowerCase();
+      const shouldTryNextModel =
+        err?.statusCode === 429 ||
+        err?.statusCode === 404 ||
+        msg.includes('quota') ||
+        msg.includes('not found');
+      if (!shouldTryNextModel) throw err;
+    }
+  }
+  throw lastErr;
+}
+
+async function generateWithGroundingFallback(ai, contents, { useSearch = false, temperature = 0.3 } = {}) {
+  try {
+    return await callGeminiWithFallback((activeModel) =>
+      ai.models.generateContent({
+        model: activeModel,
+        contents,
+        config: {
+          tools: useSearch ? [{ googleSearch: {} }] : undefined,
+          temperature,
+        },
+      })
+    );
+  } catch (err) {
+    if (useSearch && err?.statusCode === 429) {
+      return callGeminiWithFallback((activeModel) =>
+        ai.models.generateContent({
+          model: activeModel,
+          contents,
+          config: { temperature },
+        })
+      );
+    }
+    throw err;
+  }
 }
 
 function extractJsonFromText(rawText = '') {
@@ -223,16 +282,10 @@ Return ONLY valid JSON with this exact structure:
   ]
 }`;
 
-  const response = await callGeminiWithRetry(() =>
-    ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        temperature: 0.2,
-      },
-    })
-  );
+  const response = await generateWithGroundingFallback(ai, prompt, {
+    useSearch: true,
+    temperature: 0.2,
+  });
 
   const parsed = extractJsonFromText(response.text) || {};
   const groundingSources = extractGroundingSources(response);
@@ -334,16 +387,10 @@ Return ONLY valid JSON with this exact schema:
   "researchNotes": "Editorial verification notes, classification (original reporting / official announcement / developing news), and any items flagged for admin review"
 }`;
 
-  const response = await callGeminiWithRetry(() =>
-    ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        temperature: 0.45,
-      },
-    })
-  );
+  const response = await generateWithGroundingFallback(ai, prompt, {
+    useSearch: true,
+    temperature: 0.45,
+  });
 
   const parsed = extractJsonFromText(response.text);
   if (!parsed || !parsed.name || !parsed.long_description) {
@@ -474,16 +521,10 @@ ${researchContext?.researchSummary ? `Research Context: ${researchContext.resear
 
 ${schemaInstructions}`;
 
-  const response = await callGeminiWithRetry(() =>
-    ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        tools: contentType === 'faq' ? [{ googleSearch: {} }] : undefined,
-        temperature: 0.35,
-      },
-    })
-  );
+  const response = await generateWithGroundingFallback(ai, prompt, {
+    useSearch: contentType === 'faq',
+    temperature: 0.35,
+  });
 
   const parsed = extractJsonFromText(response.text);
   const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
