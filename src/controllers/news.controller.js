@@ -1,4 +1,5 @@
 const News = require('../models/news.model');
+const Bookmark = require('../models/bookmark.model');
 const mongoose = require('mongoose');
 const parseRequestBody = require('../utils/helper/parseRequestBody');
 const { validateNews } = require('../schema-validation/news.validation');
@@ -305,9 +306,23 @@ const adminGetAll = async (request, reply) => {
       News.countDocuments(query),
     ]);
 
+    let enrichedNews = news;
+    if (news.length > 0) {
+      const ids = news.map((n) => n._id);
+      const savedAgg = await Bookmark.aggregate([
+        { $match: { news: { $in: ids } } },
+        { $group: { _id: '$news', count: { $sum: 1 } } },
+      ]);
+      const saveMap = new Map(savedAgg.map((s) => [String(s._id), s.count]));
+      enrichedNews = news.map((n) => ({
+        ...n,
+        saveCount: saveMap.get(String(n._id)) || 0,
+      }));
+    }
+
     return reply.status(200).send({
       message: 'News fetched successfully',
-      data: news,
+      data: enrichedNews,
       pagination: {
         page: pageNum,
         limit: limitNum,

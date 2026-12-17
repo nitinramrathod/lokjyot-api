@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const News = require('../models/news.model');
+const { transliterateSlug } = require('../utils/helper/slugify');
 
 const WEIGHTS = {
   EDITORIAL_LINK: 40,
@@ -9,10 +10,45 @@ const WEIGHTS = {
   SAME_SUB_DISTRICT: 25,
   SAME_DISTRICT: 18,
   SAME_STATE: 10,
-  SHARED_ENTITY: 12,
-  SHARED_ENTITY_CAP: 36,
+  SHARED_ENTITY: 14,
+  SHARED_ENTITY_CAP: 42,
   FRESHNESS_MAX: 15,
 };
+
+const STOPWORDS = new Set([
+  // English pronouns, auxiliaries, prepositions, conjunctions & common filler
+  'a', 'an', 'the', 'and', 'or', 'but', 'nor', 'so', 'yet',
+  'is', 'am', 'are', 'was', 'were', 'be', 'been', 'being',
+  'has', 'have', 'had', 'do', 'does', 'did', 'will', 'would', 'shall', 'should',
+  'can', 'could', 'may', 'might', 'must',
+  'i', 'me', 'my', 'mine', 'we', 'us', 'our', 'ours',
+  'you', 'your', 'yours', 'he', 'him', 'his', 'she', 'her', 'hers',
+  'it', 'its', 'they', 'them', 'their', 'theirs',
+  'this', 'that', 'these', 'those', 'who', 'whom', 'whose', 'which', 'what',
+  'where', 'when', 'why', 'how', 'all', 'any', 'both', 'each', 'few', 'more',
+  'most', 'other', 'some', 'such', 'no', 'not', 'only', 'own', 'same', 'than',
+  'too', 'very', 'just', 'also', 'now', 'here', 'there', 'then',
+  'in', 'on', 'at', 'by', 'for', 'with', 'about', 'against', 'between', 'into',
+  'through', 'during', 'before', 'after', 'above', 'below', 'to', 'from', 'up',
+  'down', 'out', 'off', 'over', 'under', 'again', 'further', 'once',
+  'new', 'said', 'says', 'amid', 'via', 'per',
+  // Marathi pronouns, auxiliaries, postpositions, conjunctions & common news filler
+  'आहे', 'आहेत', 'नाही', 'नाहीत', 'होता', 'होती', 'होते', 'होत्या',
+  'आणि', 'व', 'किंवा', 'पण', 'परंतु', 'मात्र', 'म्हणून', 'म्हणजे', 'कारण',
+  'साठी', 'मध्ये', 'मधून', 'मधील', 'वर', 'वरती', 'खाली', 'जवळ', 'सोबत', 'बरोबर',
+  'कडून', 'कडे', 'पर्यंत', 'पासून', 'शिवाय', 'ऐवजी', 'प्रमाणे', 'नुसार', 'बाबत', 'विषयी', 'संदर्भात',
+  'करून', 'करणे', 'करण्यात', 'करणार', 'केली', 'केला', 'केले', 'केल्या', 'केल्याने',
+  'झाली', 'झाला', 'झाले', 'झाल्या', 'झाल्याने', 'होणार', 'येणार',
+  'आली', 'आला', 'आले', 'आल्या', 'गेली', 'गेला', 'गेले', 'गेल्या',
+  'दिली', 'दिला', 'दिले', 'दिल्या', 'घेतली', 'घेतला', 'घेतले', 'घेतल्या',
+  'असून', 'असल्याचे', 'असलेल्या', 'असलेले', 'असलेला', 'असलेली', 'असते', 'असतो', 'असतात',
+  'येथे', 'येथील', 'तेथे', 'तेथील', 'त्या', 'ती', 'तो', 'ते', 'हा', 'ही', 'हे', 'या',
+  'यांनी', 'यांच्या', 'यांना', 'यांचे', 'यांची', 'याचा', 'याची', 'याचे',
+  'त्यांनी', 'त्यांच्या', 'त्यांना', 'त्यांचे', 'त्यांची', 'त्याचा', 'त्याची', 'त्याचे',
+  'आपण', 'तुम्ही', 'तुमच्या', 'तुमचे', 'आमच्या', 'आमचे', 'माझ्या', 'माझे',
+  'एक', 'दोन', 'सर्व', 'काही', 'अनेक', 'इतर', 'दरम्यान', 'नंतर', 'पूर्वी', 'आधी',
+  'आज', 'काल', 'उद्या', 'पुढील', 'मागील', 'असे', 'असा', 'अशी', 'असल्यास',
+]);
 
 const extractKeywords = (text = '') => {
   return new Set(
@@ -20,9 +56,11 @@ const extractKeywords = (text = '') => {
       .toLowerCase()
       .replace(/[^\p{L}\p{N}\s]/gu, ' ')
       .split(/\s+/)
-      .filter((w) => w.length >= 4)
+      .filter((w) => w.length >= 3 && !STOPWORDS.has(w))
   );
 };
+
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Pure scoring function (easy to unit test without DB).
@@ -73,7 +111,7 @@ const scoreCandidateArticle = (source, candidate, nowMs = Date.now()) => {
   else if (sameDist) score += WEIGHTS.SAME_DISTRICT;
   else if (sameState) score += WEIGHTS.SAME_STATE;
 
-  // 5. Entities / Keyword overlap
+  // 5. Entities & Title/Summary Keyword overlap (always evaluated, not skipped)
   const sourceEntities = new Set(
     (source.entities || []).map((e) => String(e).toLowerCase().trim())
   );
@@ -84,12 +122,11 @@ const scoreCandidateArticle = (source, candidate, nowMs = Date.now()) => {
   for (const ent of candEntities) {
     if (sourceEntities.has(ent)) entityMatches += 1;
   }
-  if (entityMatches === 0) {
-    const srcWords = extractKeywords(source.name);
-    const candWords = extractKeywords(candidate.name);
-    for (const w of candWords) {
-      if (srcWords.has(w)) entityMatches += 0.5;
-    }
+
+  const srcWords = extractKeywords(`${source.name || ''} ${source.short_description || ''}`);
+  const candWords = extractKeywords(`${candidate.name || ''} ${candidate.short_description || ''}`);
+  for (const w of candWords) {
+    if (srcWords.has(w)) entityMatches += 0.6;
   }
   score += Math.min(entityMatches * WEIGHTS.SHARED_ENTITY, WEIGHTS.SHARED_ENTITY_CAP);
 
@@ -105,13 +142,29 @@ const scoreCandidateArticle = (source, candidate, nowMs = Date.now()) => {
 };
 
 /**
- * Fetches and ranks related articles for a given article ID.
+ * Fetches and ranks related articles for a given article ID or slug.
  */
 const getRelatedArticles = async (newsIdOrSlug, limit = 6) => {
-  const query = mongoose.Types.ObjectId.isValid(newsIdOrSlug)
-    ? { _id: newsIdOrSlug }
-    : { slug: String(newsIdOrSlug).toLowerCase().trim() };
-  const source = await News.findOne(query).lean();
+  const isId = mongoose.Types.ObjectId.isValid(newsIdOrSlug);
+  const normalizedSlug = String(newsIdOrSlug || '').toLowerCase().trim();
+  let source = isId
+    ? await News.findById(newsIdOrSlug).lean()
+    : await News.findOne({ slug: normalizedSlug }).lean();
+
+  if (!source && !isId && normalizedSlug) {
+    const all = await News.find({ status: 'active' }).select('_id name slug').lean();
+    const matched = all.find(
+      (item) =>
+        transliterateSlug(item.name) === normalizedSlug ||
+        (item.slug &&
+          normalizedSlug.length >= 20 &&
+          (item.slug.startsWith(normalizedSlug) || normalizedSlug.startsWith(item.slug)))
+    );
+    if (matched) {
+      source = await News.findById(matched._id).lean();
+    }
+  }
+
   if (!source) return [];
 
   const orFilter = [];
@@ -121,6 +174,14 @@ const getRelatedArticles = async (newsIdOrSlug, limit = 6) => {
   if (source.state) orFilter.push({ state: source.state });
   if (source.relatedArticles?.length) {
     orFilter.push({ _id: { $in: source.relatedArticles } });
+  }
+
+  // Also match shared title keywords (e.g., community, scheme, person names)
+  const titleKeywords = Array.from(extractKeywords(source.name)).slice(0, 5);
+  if (titleKeywords.length > 0) {
+    const keywordRegex = titleKeywords.map(escapeRegex).join('|');
+    orFilter.push({ name: { $regex: keywordRegex, $options: 'i' } });
+    orFilter.push({ short_description: { $regex: keywordRegex, $options: 'i' } });
   }
 
   const candidateQuery = {
@@ -138,7 +199,7 @@ const getRelatedArticles = async (newsIdOrSlug, limit = 6) => {
     .populate('district', 'name')
     .populate('subDistrict', 'name')
     .sort({ publish_date: -1, createdAt: -1 })
-    .limit(50)
+    .limit(60)
     .lean();
 
   // Fallback if sparse matches
